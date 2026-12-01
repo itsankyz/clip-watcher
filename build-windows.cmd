@@ -1,11 +1,17 @@
 @echo off
-REM Clip Watcher — one-step Windows build: venv -> sidecars -> PyInstaller -> Inno Setup.
+REM Clip Watcher — one-step Windows build: venv -> PyInstaller (onefile) -> Inno Setup.
 REM Run on Windows from this folder:  build-windows.cmd
-REM Needs: Python 3.12 (py launcher), Inno Setup 7 (ISCC.exe), internet for the first run.
+REM Needs: Python 3.12 (py launcher), Inno Setup 7 (ISCC.exe), internet for pip.
+REM
+REM The exe is ONE file (dist\ClipWatcher.exe). ffmpeg/ffprobe/yt-dlp and the
+REM Whisper + YuNet models are NOT bundled — the app downloads them on first
+REM launch into %LOCALAPPDATA%\ClipWatcher (see first_run_setup.py). That is
+REM why this script no longer runs fetch-ffmpeg.ps1 for the build; that script
+REM is now the manual fallback for provisioning a machine by hand.
 setlocal
 cd /d "%~dp0"
 
-echo [1/5] Python venv...
+echo [1/4] Python venv...
 py -3.12 -m venv .venv 2>nul
 if not exist .venv\Scripts\python.exe (
   echo Python 3.12 not found via the py launcher. Install Python 3.12 from python.org
@@ -16,50 +22,39 @@ if not exist .venv\Scripts\python.exe (
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 if errorlevel 1 exit /b 1
 
-echo [2/5] Sidecar binaries (ffmpeg, ffprobe, yt-dlp)...
-powershell -NoProfile -ExecutionPolicy Bypass -File fetch-ffmpeg.ps1
-if errorlevel 1 exit /b 1
-if not exist packaging\ffmpeg\ffmpeg.exe (
-  echo MISSING packaging\ffmpeg\ffmpeg.exe - see fetch-ffmpeg.ps1 output above.
-  exit /b 1
-)
-if not exist packaging\ffmpeg\ffprobe.exe (
-  echo MISSING packaging\ffmpeg\ffprobe.exe - see fetch-ffmpeg.ps1 output above.
-  exit /b 1
-)
-if not exist packaging\yt-dlp.exe (
-  echo MISSING packaging\yt-dlp.exe - see fetch-ffmpeg.ps1 output above.
-  exit /b 1
-)
-
-echo [3/5] PyInstaller (ClipWatcher.spec --onedir --windowed)...
+echo [2/4] PyInstaller (ClipWatcher.spec --onefile --windowed)...
 .venv\Scripts\pyinstaller.exe --noconfirm --clean ClipWatcher.spec
 if errorlevel 1 exit /b 1
+if not exist dist\ClipWatcher.exe (
+  echo MISSING dist\ClipWatcher.exe - PyInstaller did not produce the onefile exe.
+  exit /b 1
+)
 
-echo [4/5] Bundle smoke tests...
-dist\ClipWatcher\streamlink.exe --version
+echo [3/4] Bundle smoke tests...
+dist\ClipWatcher.exe --worker streamlink --version
 if errorlevel 1 (
-  echo SMOKE TEST FAILED: streamlink sidecar did not run. See BUILD_WINDOWS.md.
+  echo SMOKE TEST FAILED: --worker streamlink did not run. The streamlink
+  echo library is missing from the exe - see BUILD_WINDOWS.md.
   exit /b 1
 )
-dist\ClipWatcher\ffmpeg.exe -version >nul
+dist\ClipWatcher.exe --worker vod --help >nul
 if errorlevel 1 (
-  echo SMOKE TEST FAILED: bundled ffmpeg.exe did not run.
+  echo SMOKE TEST FAILED: frozen --worker vod dispatch did not work.
   exit /b 1
 )
-dist\ClipWatcher\ClipWatcher.exe --worker vod --help >nul
+dist\ClipWatcher.exe --worker live --help >nul
 if errorlevel 1 (
-  echo SMOKE TEST FAILED: frozen --worker dispatch did not work.
+  echo SMOKE TEST FAILED: frozen --worker live dispatch did not work.
   exit /b 1
 )
 echo Smoke tests passed.
 
-echo [5/5] Inno Setup installer...
+echo [4/4] Inno Setup installer...
 set "ISCC=%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%ProgramFiles%\Inno Setup 7\ISCC.exe"
 if not exist "%ISCC%" (
   echo ISCC.exe not found. Install Inno Setup 7 from jrsoftware.org/isinfo.php
-  echo then run this again. The PyInstaller bundle is already built in dist\ClipWatcher\.
+  echo then run this again. The single-file exe is already built in dist\.
   exit /b 1
 )
 "%ISCC%" installer\ClipWatcher.iss
@@ -67,5 +62,7 @@ if errorlevel 1 exit /b 1
 
 echo.
 echo DONE. Installer: installer\Output\ClipWatcher-1.0.0-setup.exe
-echo Bundle (for debugging): dist\ClipWatcher\ClipWatcher.exe
+echo Single exe (for debugging): dist\ClipWatcher.exe
+echo First run on the user's PC downloads ffmpeg/ffprobe/yt-dlp + models
+echo into %%LOCALAPPDATA%%\ClipWatcher - see BUILD_WINDOWS.md.
 endlocal

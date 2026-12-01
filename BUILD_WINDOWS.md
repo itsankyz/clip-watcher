@@ -1,134 +1,111 @@
-# Build Clip Watcher for Windows
+# Building Clip Watcher for Windows
 
-> PyInstaller does NOT cross-build: this must run on Windows. Nothing in
-> this repo produces a Windows `.exe` from Linux. Everything below was
-> prepared on Linux and verified as far as Linux allows (see "Verified
-> here" at the bottom); the Windows build itself has NOT run yet.
+Build **on Windows** — PyInstaller does not cross-build from Linux. This
+page is the exact procedure; there is no shortcut past it.
 
-## What you get
+## What the user installs
 
-One download: `installer\Output\ClipWatcher-1.0.0-setup.exe`
-(double-click → Start Menu entry → app opens, no console window,
-no Python to install). Inside it is a PyInstaller `--onedir` bundle:
+One setup exe, `ClipWatcher-1.0.0-setup.exe` (built below). It installs
+**one file**, `ClipWatcher.exe` (PyInstaller `--onefile --windowed`).
+Nothing else is in the installer.
 
-| File in the bundle | What it is |
-|---|---|
-| `ClipWatcher.exe` | The GUI (windowed). Re-runs itself with `--worker` for Live/VOD work. |
-| `streamlink.exe` | Console sidecar built from `packaging/streamlink_launcher.py` (Live recording needs a `streamlink` binary on PATH). |
-| `ffmpeg.exe`, `ffprobe.exe` | Gyan.dev essentials build, downloaded by `fetch-ffmpeg.ps1`. |
-| `yt-dlp.exe` | Standalone yt-dlp release binary, downloaded by `fetch-ffmpeg.ps1`. |
+## What installs after install (first launch)
 
-The GUI prepends the bundle folder to `PATH` when frozen, so the
-workers find these sidecars. User data never goes in the install
-folder: clips default to `%USERPROFILE%\Videos\Clip Watcher`, working
-files/logs/recordings to `%LOCALAPPDATA%\ClipWatcher\`. Uninstall
-removes the app + working files only — clips are kept.
+On first launch the app checks, then downloads whatever is missing into
+`%LOCALAPPDATA%\ClipWatcher` (`first_run_setup.py`; same code is
+re-runnable from **Settings → First-run setup**, and `fetch-ffmpeg.ps1`
+does the same thing by hand if the network blocks the app):
 
-## Build (one step)
+| Item | Where it lands | Size (approx.) |
+| --- | --- | --- |
+| ffmpeg + ffprobe | `tools\ffmpeg.exe`, `tools\ffprobe.exe` (one Gyan.dev essentials zip) | ~97 MB |
+| yt-dlp | `tools\yt-dlp.exe` (latest GitHub release) | ~10 MB |
+| YuNet face model | `models\face_detection_yunet_2023mar.onnx` (opencv_zoo) | ~1 MB |
+| Whisper | **not downloaded by setup** — there is no standalone whisper binary. The app shells out to a `whisper` command if one is on PATH (`pip install openai-whisper`); the model then downloads on first use (~150 MB for `base`). Without it the app still works, just without subtitles. | — |
 
-Requirements: Windows 10/11 64-bit, Python 3.12 (`py` launcher),
-Inno Setup 7, internet (first run only, for the sidecar downloads).
+Rules: nothing already present and verified is re-downloaded;
+downloads go to a `.part` file and are renamed only on success; a
+failed item never crashes the app — the Settings card says exactly
+what is missing and offers Retry.
 
-```cmd
-build-windows.cmd
-```
+Streamlink is **not** provisioned: it is a Python library bundled
+inside the single-file exe and runs in-process via
+`ClipWatcher.exe --worker streamlink` (the same self re-run design the
+GUI already used for `--worker live` / `--worker vod`). That is why
+there is no `streamlink.exe` sidecar any more — in a `--onefile` build
+there is no stable install folder for a sidecar to live beside the
+exe; the exe unpacks to a throwaway temp folder on every launch.
 
-That runs, in order:
+## Build steps
 
-1. Creates `.venv`, installs `requirements.txt`.
-2. `fetch-ffmpeg.ps1` — downloads ffmpeg/ffprobe + yt-dlp.exe into
-   `packaging/` (skips files already present, prints versions +
-   SHA-256 for the record).
-3. `pyinstaller --noconfirm --clean ClipWatcher.spec` — builds
-   `dist\ClipWatcher\` (`--onedir --windowed`, UPX off).
-4. Bundle smoke tests (fails the build if any fails):
-   - `dist\ClipWatcher\streamlink.exe --version`
-   - `dist\ClipWatcher\ffmpeg.exe -version`
-   - `dist\ClipWatcher\ClipWatcher.exe --worker vod --help`
-5. `ISCC.exe installer\ClipWatcher.iss` — produces
-   `installer\Output\ClipWatcher-1.0.0-setup.exe`.
+1. On a Windows machine, install **Python 3.12** (with the `py`
+   launcher), **Inno Setup 7** (`jrsoftware.org/isinfo.php`), and a
+   working internet connection.
+2. From this folder, run:
+   ```cmd
+   build-windows.cmd
+   ```
+   It does four things:
+   - **venv + pip** — creates `.venv`, installs `requirements.txt`
+     (note: this pulls `openai-whisper` → `torch`, roughly a few GB,
+     into the *build venv only*, for the `whisper` CLI; torch is never
+     bundled into the exe).
+   - **PyInstaller** — `ClipWatcher.spec` (`--onefile --windowed`,
+     UPX off) → `dist\ClipWatcher.exe`.
+   - **Smoke tests** — runs the frozen exe three ways:
+     `dist\ClipWatcher.exe --worker streamlink --version`,
+     `--worker vod --help`, `--worker live --help`. If any fails the
+     build stops there.
+   - **Inno Setup** — `installer\ClipWatcher.iss` → 
+     `installer\Output\ClipWatcher-1.0.0-setup.exe`.
+3. Publish the setup exe on the repo's
+   [Releases page](https://github.com/itsankyz/clip-watcher/releases)
+   (create a release, attach the file). There is no auto-updater yet.
 
-Manual equivalent (same steps, if the script is not wanted):
+## Tradeoff, stated honestly
 
-```cmd
-py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-powershell -ExecutionPolicy Bypass -File fetch-ffmpeg.ps1
-.venv\Scripts\pyinstaller.exe --noconfirm --clean ClipWatcher.spec
-"%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe" installer\ClipWatcher.iss
-```
+`--onefile` was chosen over `--onedir` at the user's request, and it
+costs two things:
 
-## After the build — clean-VM test checklist
+1. **Slower cold start.** The exe unpacks its whole payload to a temp
+   `_MEI` folder on every launch, then cleans it up on exit. With
+   PyQt/CustomTkinter + OpenCV + streamlink inside, expect a few extra
+   seconds per start versus `--onedir`, and every `--worker streamlink`
+   re-run (including the recorder's 20-second offline retry loop) does
+   the same unpack again.
+2. **Higher antivirus false-positive rate.** Single-file PyInstaller
+   exes trip heuristics more often than a plain folder of files. An
+   unsigned exe will also be flagged by SmartScreen until it has built
+   reputation (expect 2–4 weeks after first release). If that becomes a
+   real blocker, options are: sign with a code-signing certificate
+   (Azure Trusted Signing, ~$10/month, per the UI audit) or switch back
+   to `--onedir`.
 
-Do this on a clean Windows 10/11 VM (or a second PC) with no Python:
+## What is NOT in the installer
 
-- [ ] Install `ClipWatcher-1.0.0-setup.exe` — no admin prompt appears.
-- [ ] Start Menu has Clip Watcher; Desktop icon only if ticked.
-- [ ] App opens, no console window, no missing-DLL/theme error.
-- [ ] Settings → Diagnostics shows ffmpeg, ffprobe, yt-dlp, streamlink.
-- [ ] VOD: paste a YouTube link, Find Best Clips lists Top 10, Cut saves
-      a 9:16 clip to `%USERPROFILE%\Videos\Clip Watcher`.
-- [ ] Live: start watching a live Twitch/YouTube stream, a chat spike
-      saves a clip (needs a live stream; streamlink sidecar is exercised).
-- [ ] Run the new installer again — it upgrades in place, settings kept.
-- [ ] Uninstall from Installed Apps — app + shortcuts gone, clips kept.
-- [ ] Record cold-start time + installed size here.
+- No Python runtime (the exe is self-contained).
+- No ffmpeg, ffprobe, yt-dlp or models (provisioned after install, above).
+- No icon yet — `ClipWatcher.spec` and `ClipWatcher.iss` both carry a
+  `TODO` for a multi-resolution `.ico` (16/32/48/64/256 px).
 
-## Signing (not configured yet)
+## User data on the installed machine
 
-The exe + installer are unsigned in v1, so Windows SmartScreen will
-warn on first runs ("More info → Run anyway") until the file builds
-reputation (expect 2–4 weeks of downloads; EV no longer buys instant
-trust since Aug 2024). When ready: sign both files with SHA-256 + an
-RFC 3161 timestamp, same identity every release; Azure Trusted Signing
-(~$10/mo) is the documented small-tool route. Do not pay for EV
-expecting an instant bypass.
+- Clips: `%USERPROFILE%\Videos\Clip Watcher`
+- Recordings / work / logs: `%LOCALAPPDATA%\ClipWatcher\rec|work|logs`
+- Tools + models: `%LOCALAPPDATA%\ClipWatcher\tools|models`
 
-## Updates
+Uninstall keeps the clips **and** the tools + models, so a reinstall
+does not re-download ~100 MB.
 
-v1 checks GitHub Releases on demand (sidebar / Settings → Check for
-updates) and links to the release page; the new installer upgrades in
-place via the fixed AppId. No background auto-update yet — Velopack
-is the documented later step (it replaces Inno, it does not run
-alongside it). Never start anything on PyUpdater (archived 2021).
+## What is still NOT tested
 
-## Versions / hashes (fill in after the first verified build)
-
-ffmpeg/ffprobe version + SHA-256 and yt-dlp version + SHA-256 are
-printed by `fetch-ffmpeg.ps1` on every run. Record them here:
-
-- ffmpeg: _not built yet_
-- ffprobe: _not built yet_
-- yt-dlp: _not built yet_
-
-## Verified here (Linux, 1 Dec 2026) — and what was NOT verified
-
-Verified:
-
-- `py_compile` passes on all Python files (GUI, CLI, engine, VOD).
-- Frozen worker mode: dev commands unchanged (`[python, -u,
-  clip_watcher.py, ...]`); frozen command is `[ClipWatcher.exe,
-  --worker, live|vod, ...]`; `--worker vod --help` dispatches to
-  `vod_clipper.main` and exits 0.
-- Frozen user-data paths: clips → `%USERPROFILE%\Videos\Clip Watcher`,
-  work/logs/recordings/stop-file → `%LOCALAPPDATA%\ClipWatcher`.
-- Headless GUI: 69/69 checks pass under Xvfb (views, defaults,
-  score cards, sort, remove/undo, log drawer + filter, progress,
-  header states, diagnostics).
-- VOD end-to-end through the real new GUI on a generated 150 s local
-  video: Find parsed 3 moments (Top 1 at 00:01:00, score 39,
-  loudness-only — see note below), Cut saved a 404×720, 30.000 s clip.
-- Measured layout: every view's requested width fits inside the
-  1280 window (Live left 553/566, moment card 276/384) — no clipping.
-
-NOT verified (needs Windows):
-
-- The PyInstaller build itself, the Inno installer build, installing
-  on a clean VM, cold-start time, installed size, SmartScreen/Defender
-  behaviour, the streamlink sidecar (`streamlink --version` in the
-  bundle), real YouTube/Twitch/Kick download, Whisper, a live stream.
-- The synthetic `.srt` beside the test video was not picked up by
-  `vod_clipper` in the E2E run, so scoring was loudness-only
-  (Top 1 still correct at 00:01:00). Transcript pickup for local
-  files is pre-existing `vod_clipper` behaviour, not a GUI issue —
-  verify with a real YouTube link on Windows.
+- The PyInstaller onefile build itself, the Inno Setup build, a clean
+  VM install, cold start time, SmartScreen/Defender behaviour, and
+  real downloads on Windows (all need Windows).
+- Real YouTube download/captions — the sandbox network returns HTTP
+  429 from youtube.com, so yt-dlp + captions could only be tested
+  locally on generated videos.
+- Whisper transcription and a real live stream (needs a live channel
+  and a normal network).
+- True face detection — tested only with the no-face fallback
+  (plain 9:16 crop).

@@ -138,6 +138,20 @@ class SpikeDetector:
         return None
 
 
+def _streamlink_cmd(base, *extra):
+    """Expand the streamlink binary spec into a runnable command.
+
+    base == "self" (frozen single-file exe only) means: re-run this
+    exe with --worker streamlink, so streamlink runs in-process from
+    the library bundled in the exe and no separate streamlink binary
+    is needed. Any other base is a plain binary path (dev behaviour
+    is unchanged).
+    """
+    if base == "self":
+        return [sys.executable, "--worker", "streamlink"] + list(extra)
+    return [base] + list(extra)
+
+
 class Recorder(threading.Thread):
     def __init__(self, args, stop):
         super().__init__(daemon=True, name="recorder")
@@ -160,7 +174,7 @@ class Recorder(threading.Thread):
             return None
 
     def _command(self, path):
-        cmd = [self.args.streamlink]
+        cmd = _streamlink_cmd(self.args.streamlink)
         if self.args.platform == PLATFORM_TWITCH and self.args.streamlink_disable_ads:
             cmd.append("--twitch-disable-ads")
         cmd += ["-o", path, self.args.url, self.args.quality]
@@ -405,7 +419,8 @@ class YouTubeChat(_ChatBase):
         try:
             import json
             out = subprocess.check_output(
-                [self.args.streamlink, "--json", self.args.url, "best"],
+                _streamlink_cmd(self.args.streamlink, "--json",
+                                self.args.url, "best"),
                 stderr=subprocess.DEVNULL, timeout=30, text=True, **no_window())
             data = json.loads(out)
             if isinstance(data, dict):
@@ -598,7 +613,8 @@ class Clipper(threading.Thread):
 
 def streamlink_supports(streamlink, flag):
     try:
-        out = subprocess.run([streamlink, "--help"], capture_output=True,
+        out = subprocess.run(_streamlink_cmd(streamlink, "--help"),
+                             capture_output=True,
                              text=True, timeout=20, **no_window()).stdout
         return flag in out
     except Exception:
@@ -668,9 +684,22 @@ def prepare(args):
          os.path.join(ffmpeg_dir, "ffprobe")))
     if not args.ffprobe:
         raise SystemExit("error: ffprobe not found -- install ffmpeg (it ships together)")
-    args.streamlink = resolve_binary(args.streamlink_bin, "streamlink")
+    if args.streamlink_bin == "self":
+        # Frozen single-file exe (or an explicit --streamlink self):
+        # no streamlink binary is shipped; the exe re-runs itself with
+        # --worker streamlink instead (see _streamlink_cmd).
+        args.streamlink = "self"
+        log("[watch] using bundled streamlink "
+            "(ClipWatcher.exe --worker streamlink)")
+    else:
+        args.streamlink = resolve_binary(args.streamlink_bin, "streamlink")
     if not args.streamlink:
-        raise SystemExit("error: streamlink not found -- pip install streamlink")
+        if getattr(sys, "frozen", False):
+            args.streamlink = "self"
+            log("[watch] using bundled streamlink "
+                "(ClipWatcher.exe --worker streamlink)")
+        else:
+            raise SystemExit("error: streamlink not found -- pip install streamlink")
     args.streamlink_disable_ads = (
         args.platform == PLATFORM_TWITCH
         and not args.no_twitch_ads

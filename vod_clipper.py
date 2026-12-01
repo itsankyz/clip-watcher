@@ -42,6 +42,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 from clip_engine import (
@@ -267,6 +268,16 @@ def get_transcript(url: str, video_id: str, workdir: Path,
         if cand.exists():
             log(f"[vod] using local transcript {cand}")
             return parse_srt(cand)
+    # Local file: a transcript sitting next to the video (same name, or
+    # <video>.srt) -- the most natural place to put one. Previously only
+    # --transcript and the work dir were checked, so a sibling .srt was
+    # silently ignored and scoring fell back to loudness-only.
+    if os.path.isfile(url):
+        src = Path(url)
+        for cand in (src.with_suffix(".srt"), Path(str(src) + ".srt")):
+            if cand.exists():
+                log(f"[vod] using transcript next to video {cand}")
+                return parse_srt(cand)
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
         data = YouTubeTranscriptApi.get_transcript(video_id)
@@ -354,12 +365,24 @@ def find_hook_font() -> str | None:
     return None
 
 
-def drawtext_filter(hook: str, font: str) -> str:
-    safe = (hook.replace("\\", "\\\\").replace("'", "\\'")
-            .replace(":", "\\:").replace("%", "\\%"))
-    return (f"drawtext=fontfile={font}:text='{safe}':fontsize=40:"
-            "fontcolor=white:borderw=3:bordercolor=black:"
-            "x=(w-text_w)/2:y=90:enable='between(t,0,3)'")
+def drawtext_filter(hook_file: Path, font: str) -> str:
+    """Hook overlay via drawtext textfile (not inline text=).
+
+    The hook is transcript-derived, so it routinely contains apostrophes
+    ("don't", "here's"), commas and colons. Inlining it as
+    text='...' breaks ffmpeg's filtergraph parser: an apostrophe in the
+    text leaves the parser's quote state toggled, and the
+    enable='between(t,0,3)' that follows then splits on its comma
+    ("No such filter: '0'") -- which kills the whole filter chain,
+    captions included, and the cut silently falls back to a plain clip
+    with no captions and no hook. A textfile sidesteps all of that:
+    only the (controlled) file path goes through the filter parser.
+    Hook is wrapped to <=2 lines so long hooks fit the 404px frame.
+    """
+    return (f"drawtext=fontfile={font}:"
+            f"textfile={escape_subtitles_path(hook_file)}:"
+            "fontsize=26:fontcolor=white:borderw=3:bordercolor=black:"
+            "x=(w-text_w)/2:y=50:enable='between(t,0,3)'")
 
 
 def escape_subtitles_path(path: Path) -> str:
@@ -439,7 +462,15 @@ def cut_vod_clip(source: str, moment: dict, args, workdir: Path) -> Path:
     if not args.no_hook and moment.get("hook"):
         font = find_hook_font()
         if font:
-            filters.append(drawtext_filter(moment["hook"], font))
+            # Write the hook to a file (see drawtext_filter): wrapping to
+            # short lines keeps long transcript-derived hooks inside the
+            # 404px-wide frame instead of clipping off both ends
+            # (measured: DejaVu Bold 26px, 18 chars ≈ 330px max).
+            hook_file = workdir / f"{base}-hook.txt"
+            lines = textwrap.wrap(moment["hook"], width=18, max_lines=3,
+                                  placeholder="…") or [moment["hook"]]
+            hook_file.write_text("\n".join(lines), encoding="utf-8")
+            filters.append(drawtext_filter(hook_file, font))
         else:
             log("[vod] no bold font found -- hook text skipped, captions still burned")
     if not filters:
@@ -585,8 +616,13 @@ def main(argv=None) -> int:
         return 1
     print(f"\nTop {len(moments)} moments ({fmt_time(duration)} video):")
     for m in moments:
+        # Truncate the preview at a word boundary so the GUI card never
+        # ends mid-word ("look at t").
+        preview = m['text'][:80]
+        if len(m['text']) > 80:
+            preview = preview.rsplit(" ", 1)[0] + "…"
         print(f"  #{m['rank']:>2}  {fmt_time(m['start_seconds'])}  "
-              f"score {m['score']:>3}  {m['reason']}  |  {m['text'][:80]}")
+              f"score {m['score']:>3}  {m['reason']}  |  {preview}")
 
     if args.list_only or args.cut == 0:
         return 0

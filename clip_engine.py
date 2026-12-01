@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -46,7 +47,26 @@ CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 
 
-CAM_MODEL = os.path.join(ASSETS, "face_detection_yunet_2023mar.onnx")
+def _cam_model_path():
+    """Where the YuNet face-detection model lives.
+
+    Dev: next to the code in assets/ (unchanged). Frozen single-file
+    exe: the provisioned models folder under %LOCALAPPDATA% — the
+    onefile bundle unpacks to a throwaway temp dir each launch, so a
+    model stored next to the code would not survive. An explicit
+    CLIP_WATCHER_CAM_MODEL path always wins.
+    """
+    override = os.environ.get("CLIP_WATCHER_CAM_MODEL")
+    if override:
+        return override
+    if getattr(sys, "frozen", False):
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "ClipWatcher", "models",
+                            "face_detection_yunet_2023mar.onnx")
+    return os.path.join(ASSETS, "face_detection_yunet_2023mar.onnx")
+
+
+CAM_MODEL = _cam_model_path()
 
 
 CAM_MODEL_URL = (
@@ -276,7 +296,7 @@ def _ensure_cam_model():
         return True
     try:
         import urllib.request
-        os.makedirs(ASSETS, exist_ok=True)
+        os.makedirs(os.path.dirname(CAM_MODEL), exist_ok=True)
         log(f"[clip] downloading face-detection model from opencv_zoo ...")
         urllib.request.urlretrieve(CAM_MODEL_URL, CAM_MODEL)
         log(f"[clip] model saved to {CAM_MODEL}")

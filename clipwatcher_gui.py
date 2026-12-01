@@ -32,6 +32,14 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
+try:
+    # First-run provisioning (frozen exe only auto-runs; on a dev
+    # machine it only runs from the Settings button). Guarded so a
+    # broken setup module can never stop the app from opening.
+    import first_run_setup as _setup
+except Exception:  # pragma: no cover - defensive
+    _setup = None
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(ROOT, "clip_watcher.py")
 VOD = os.path.join(ROOT, "vod_clipper.py")
@@ -358,9 +366,17 @@ class App:
 
         self._build()
         self._refresh_clips()
+        # First-run setup runs on a thread shortly after the window
+        # opens, so a slow download can never block startup. It only
+        # auto-runs in the frozen (installed) app — on a dev machine
+        # it runs from Settings -> Download missing tools.
+        self._setup_status = []
+        self._setup_running = False
+        self._setup_base = None  # tests may point this at a temp dir
         root.protocol("WM_DELETE_WINDOW", self._on_close)
         root.after(100, self._pump)
         root.after(500, self._tick)
+        root.after(400, self._start_first_run_setup)
 
     # ── shell: sidebar + header + content + status strip + log drawer ──────
 
@@ -599,10 +615,13 @@ class App:
 
     def _deps_summary(self):
         ffmpeg = "ffmpeg ready" if shutil.which("ffmpeg") else "ffmpeg missing"
+        # yt-dlp is a provisioned binary now (tools dir on PATH), not a
+        # bundled library — check the binary, not the import.
         ytdlp = ("yt-dlp ready"
-                 if importlib.util.find_spec("yt_dlp") else "yt-dlp missing")
+                 if shutil.which("yt-dlp") else "yt-dlp missing")
         streamlink = ("streamlink ready"
                       if importlib.util.find_spec("streamlink")
+                      or shutil.which("streamlink")
                       else "streamlink missing")
         return f"{ffmpeg} · {ytdlp} · {streamlink} · Output: {self._clips_dir()}"
 
@@ -1011,8 +1030,34 @@ class App:
                font=FONT_SM, color=TXT_MUTED).grid(
             row=1, column=0, sticky="w", padx=16, pady=(0, 14))
 
+        setup = _card(view)
+        setup.grid(row=3, column=0, sticky="ew", pady=(0, 12))
+        setup.columnconfigure(0, weight=1)
+        _label(setup, "First-run setup", font=FONT_BOLD).grid(
+            row=0, column=0, sticky="w", padx=16, pady=(14, 4))
+        self.setup_lbl = _label(setup, "Checking tools and models…",
+                                font=FONT_SM, color=TXT_MUTED)
+        self.setup_lbl.grid(row=1, column=0, sticky="w", padx=16, pady=(0, 8))
+        self.setup_progress = ctk.CTkProgressBar(
+            setup, fg_color=TRACK, progress_color=ACCENT, height=8)
+        self.setup_progress.grid(row=2, column=0, sticky="ew", padx=16,
+                                 pady=(0, 8))
+        self.setup_progress.grid_remove()
+        self.setup_btn = _small_btn(
+            setup, "Download missing tools",
+            lambda: self._start_first_run_setup(force=True))
+        self.setup_btn.grid(row=3, column=0, sticky="w", padx=16, pady=(0, 8))
+        _label(setup, "On Windows, tools and models install into "
+                      "%LOCALAPPDATA%\\ClipWatcher after you install the "
+                      "app — about 100 MB for ffmpeg + yt-dlp, plus the "
+                      "face model (~1 MB). The Whisper model downloads on "
+                      "first use (~150 MB for base). Nothing here is "
+                      "downloaded twice.",
+               font=FONT_SM, color=TXT_MUTED).grid(
+            row=4, column=0, sticky="w", padx=16, pady=(0, 14))
+
         diag = _card(view)
-        diag.grid(row=3, column=0, sticky="ew", pady=(0, 12))
+        diag.grid(row=4, column=0, sticky="ew", pady=(0, 12))
         diag.columnconfigure(0, weight=1)
         _label(diag, "Diagnostics", font=FONT_BOLD).grid(
             row=0, column=0, sticky="w", padx=16, pady=(14, 4))
@@ -1024,7 +1069,7 @@ class App:
             row=2, column=0, sticky="w", padx=16, pady=(0, 14))
 
         about = _card(view)
-        about.grid(row=4, column=0, sticky="ew")
+        about.grid(row=5, column=0, sticky="ew")
         about.columnconfigure(0, weight=1)
         _label(about, "Updates & About", font=FONT_BOLD).grid(
             row=0, column=0, sticky="w", padx=16, pady=(14, 4))
@@ -1566,6 +1611,10 @@ class App:
                 self._handle_vod_log(payload)
             elif kind == "vod_exit":
                 self._vod_exited(*payload)
+            elif kind == "setup_progress":
+                self._on_setup_progress(payload)
+            elif kind == "setup_done":
+                self._on_setup_done(payload)
             elif kind == "update_result":
                 self._set_status(payload[0], active=payload[1] == "ok",
                                  warning=payload[1] == "warning",
@@ -1945,6 +1994,106 @@ class App:
                 self._set_status("Cutting failed — see log for details",
                                  error=True)
 
+    # ── first-run setup ───────────────────────────────────────────────────
+
+    def _refresh_setup_card(self, running=False, stage=""):
+        if not getattr(self, "setup_lbl", None):
+            return
+        if running:
+            self.setup_progress.grid()
+            self.setup_progress.configure(mode="indeterminate")
+            self.setup_progress.start()
+            self.setup_btn.configure(state="disabled", text_color=TXT_MUTED)
+            self.setup_lbl.configure(
+                text=stage or "Downloading missing tools and models…")
+            return
+        self.setup_progress.stop()
+        self.setup_progress.grid_remove()
+        items = self._setup_status or []
+        if not items:
+            self.setup_lbl.configure(
+                text="Setup status unknown — press the button to check.")
+            self.setup_btn.configure(state="normal", text="Check again",
+                                     text_color=TXT)
+            return
+        marks = {"ready": "✓", "missing": "…", "failed": "✗",
+                 "not-installed": "–"}
+        self.setup_lbl.configure(text="\n".join(
+            f"{marks.get(i['status'], '?')} {i['label']}: {i['detail']}"
+            for i in items))
+        missing = [i for i in items if i["status"] in ("missing", "failed")]
+        self.setup_btn.configure(
+            state="normal",
+            text="Retry download" if missing else "Check again",
+            text_color=TXT)
+
+    def _setup_progress_cb(self, key, stage, done, total):
+        self.messages.put(("setup_progress", (key, stage, done, total)))
+
+    def _on_setup_progress(self, payload):
+        _key, stage, done, total = payload
+        self.setup_lbl.configure(text=stage)
+        if total:
+            self.setup_progress.configure(mode="determinate")
+            self.setup_progress.stop()
+            self.setup_progress.set(max(0.0, min(1.0, done / total)))
+        else:
+            self.setup_progress.configure(mode="indeterminate")
+            self.setup_progress.start()
+
+    def _on_setup_done(self, results):
+        self._setup_running = False
+        self._setup_status = results or []
+        self._refresh_setup_card()
+        self._refresh_diagnostics()
+        missing = [i for i in self._setup_status
+                   if i["status"] in ("missing", "failed")]
+        if missing:
+            self._set_status(
+                f"Setup incomplete — {len(missing)} item(s) missing "
+                "(see Settings)", warning=True)
+            self._log("[gui] first-run setup incomplete: " +
+                      ", ".join(i["label"] for i in missing))
+        else:
+            self._log("[gui] first-run setup: all tools ready")
+
+    def _start_first_run_setup(self, force=False):
+        """Check tools/models; download whatever is missing on a thread.
+
+        Auto-runs once shortly after launch, but only in the frozen
+        (installed) app — on a dev machine it only runs from the
+        Settings button, so development never downloads into the
+        user's profile uninvited. Never blocks or crashes startup:
+        every failure lands on the setup card with a Retry button.
+        """
+        if _setup is None or self._setup_running:
+            return
+        if not force and not getattr(sys, "frozen", False):
+            try:
+                self._setup_status = _setup.check_all(
+                    base=self._setup_base, model=self.model_var.get())
+            except Exception as exc:
+                self._setup_status = [{"key": "setup", "label": "Setup",
+                                       "status": "failed",
+                                       "detail": f"check failed: {exc}"}]
+            self._refresh_setup_card()
+            return
+        self._setup_running = True
+        self._refresh_setup_card(running=True)
+        self._set_status("Setting up tools…", active=True)
+
+        def _run():
+            try:
+                results = _setup.ensure_missing(
+                    base=self._setup_base, model=self.model_var.get(),
+                    progress=self._setup_progress_cb)
+            except Exception as exc:
+                results = [{"key": "setup", "label": "Setup",
+                            "status": "failed", "detail": str(exc)}]
+            self.messages.put(("setup_done", results))
+
+        threading.Thread(target=_run, daemon=True).start()
+
     # ── diagnostics / updates / close ───────────────────────────────────────
 
     def _refresh_diagnostics(self):
@@ -1963,6 +2112,15 @@ class App:
                     f"{pkg}: "
                     f"{'installed' if importlib.util.find_spec(pkg) else 'not found'}")
         lines.append(f"Clips folder: {self._clips_dir()}")
+        if _setup is not None:
+            try:
+                for item in _setup.check_all(
+                        base=self._setup_base,
+                        model=self.model_var.get()):
+                    lines.append(
+                        f"{item['label']}: {item['status']} — {item['detail']}")
+            except Exception as exc:
+                lines.append(f"setup check failed: {exc}")
         self._diag_text = "\n".join(lines)
         self.diag_lbl.configure(text=self._diag_text)
 
@@ -2042,18 +2200,32 @@ class App:
 
 def main():
     if getattr(sys, "frozen", False):
-        # PyInstaller --onedir: the bundle folder holds the sidecar
-        # binaries (ffmpeg, ffprobe, yt-dlp, streamlink), so put it
-        # first on PATH — the workers resolve them with shutil.which.
-        bundle_dir = os.path.dirname(os.path.abspath(sys.executable))
-        os.environ["PATH"] = (bundle_dir + os.pathsep +
-                              os.environ.get("PATH", ""))
+        # Single-file exe: tools + models live in %LOCALAPPDATA%\ClipWatcher
+        # after first-run setup (see first_run_setup.py). Put the tools
+        # folder first on PATH so the workers resolve ffmpeg/ffprobe/yt-dlp
+        # with shutil.which. There is no stable bundle folder in --onefile
+        # (it unpacks to a temp dir each launch), so nothing is bundled
+        # beside the exe itself.
+        if _setup is not None:
+            tools = _setup.tools_dir()
+            os.environ["PATH"] = (tools + os.pathsep +
+                                  os.environ.get("PATH", ""))
         if len(sys.argv) > 1 and sys.argv[1] == "--worker":
             kind = sys.argv[2] if len(sys.argv) > 2 else ""
             rest = sys.argv[3:]
             if kind == "vod":
                 import vod_clipper
                 sys.exit(vod_clipper.main(rest))
+            if kind == "streamlink":
+                # streamlink runs in-process: it is a library inside the
+                # single-file exe, not a separate binary. Rewrite argv so
+                # streamlink sees only its own arguments.
+                sys.argv = [sys.argv[0]] + rest
+                try:
+                    from streamlink_cli.main import main as _sl_main
+                except ImportError:
+                    from streamlink.cli.main import main as _sl_main
+                sys.exit(_sl_main())
             import clip_watcher
             sys.exit(clip_watcher.main(rest) or 0)
     ctk.set_appearance_mode("Light")
