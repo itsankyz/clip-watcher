@@ -6,10 +6,10 @@
 ██║     ██║     ██║██████╔╝      ██║ █╗ ██║███████║   ██║   ██║     ███████║█████╗  ██████╔╝
 ██║     ██║     ██║██╔═══╝       ██║███╗██║██╔══██║   ██║   ██║     ██╔══██║██╔══╝  ██╔══██╗
 ╚██████╗███████╗██║██║           ╚███╔███╔╝██║  ██║   ██║   ╚██████╗██║  ██║███████╗██║  ██║
- ╚═════╝╚══════╝╚═╝╚═╝            ╚══╝╚══╝ ╚═╝  ╚═╝   ╚═╝    ╚═════╝╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝
+ ╚═════╝╚══════╝╚═╝╚═╝            ╚══╝╚══╝ ╚═╝  ╚═╝   ╚═╝    ╚═════╝╚═╝  ╚═╝╚══════╝╚═╝
 ```
 
-### 🎬 Auto-clip Twitch & YouTube live streams when chat explodes
+### 🎬 Auto-clip Twitch & YouTube live streams when chat explodes — or find the best moments in any video you already have
 ### Vertical 9:16 · Facecam layout · Word-by-word captions · Zero tokens needed
 
 [![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-purple.svg)](https://creativecommons.org/licenses/by-nc/4.0/)
@@ -24,26 +24,50 @@
 
 ## ⚡ Quick Start
 
+**Windows** — download the single setup exe from
+[GitHub Releases](https://github.com/itsankyz/clip-watcher/releases)
+(`ClipWatcher-1.0.0-setup.exe`), install it, and launch Clip Watcher.
+On first launch the app downloads ffmpeg, yt-dlp and the face model
+automatically (about 100 MB, with progress) — see
+[First run](#-first-run--what-installs-after-install) below.
+
+**From source** — the GUI, or the CLI:
+
 ```bash
-./watch.sh <twitch_channel>                     # Linux / macOS / WSL
-./watch.sh @YouTubeHandle                       # YouTube channel
-./watch.sh https://www.youtube.com/@xQc/live    # YouTube URL
-watch.cmd <twitch_channel>                      # Windows CLI
+./watch.sh <twitch_channel>                     # Linux / macOS / WSL — Live
+./watch.sh @YouTubeHandle                       # YouTube channel — Live
+./watch.sh https://www.youtube.com/@xQc/live    # YouTube URL — Live
+watch.cmd <twitch_channel>                      # Windows CLI — Live
 watch-gui.cmd                                   # Windows GUI (double-click)
+```
+
+```bash
+python vod_clipper.py <youtube-url-or-local-video>   # VOD: find + cut best moments
+python clip_watcher.py --vod <youtube-url-or-local-video> --top 10   # same, via the Live CLI
 ```
 
 ---
 
 ## 🖥️ Windows GUI
 
-Double-click **`watch-gui.cmd`** — no terminal needed.
+Double-click **`watch-gui.cmd`** — no terminal needed. The app opens in
+a light, clean window with a sidebar: **Live · VOD · Clips · Settings**.
 
-- Enter a Twitch channel name, `@YouTubeHandle`, or full stream URL
-- Pick your layout, quality, and Whisper model
-- Press **Start watching** — clips appear in the list as they are made
-- Select a clip to preview a frame; double-click it to play
-- The status indicator shows recording/chat connection state and flags clip or subtitle failures; details stay in the log
-- Press **Stop** to finish the current clip and exit cleanly
+**Live** — enter a Twitch channel name, `@YouTubeHandle`, or full stream
+URL; pick your layout, quality, and Whisper model; press **Start
+watching** — clips appear in the list as they are made. Select a clip
+to preview a frame; double-click it to play. The status indicator
+shows recording/chat connection state and flags clip or subtitle
+failures; details stay in the log. Press **Stop** to finish the
+current clip and exit cleanly.
+
+**VOD** — paste an uploaded video link (YouTube) or pick a local video
+file, press **Find Best Clips**, and the app ranks the **Top 10
+moments** with a score card for each (loudness, keywords, speech
+density, emphasis/laugh) — then press **Cut** to save any of them as a
+vertical 9:16 clip. A large preview shows the moment on a spike
+timeline. Works on any video type — gaming, tutorial, podcast, music
+— not just gaming.
 
 **Clip layouts:**
 
@@ -56,9 +80,37 @@ Double-click **`watch-gui.cmd`** — no terminal needed.
 
 ## 📦 Install
 
-Requires **Python 3.9+** and **ffmpeg**.
+**Windows (recommended):** download `ClipWatcher-1.0.0-setup.exe` from
+[GitHub Releases](https://github.com/itsankyz/clip-watcher/releases).
+The installer is per-user (no admin prompt), adds a Start Menu entry
+and an optional Desktop icon, and installs a single file,
+`ClipWatcher.exe` — one exe, no Python needed.
 
-**Windows**:
+### 🔧 First run — what installs after install
+
+The setup exe does **not** contain ffmpeg, yt-dlp or the models. On
+first launch the app downloads what is missing into
+`%LOCALAPPDATA%\ClipWatcher`, with progress and a Retry button if a
+download fails:
+
+| Item | Where it lands | Size (approx.) |
+|---|---|---|
+| ffmpeg + ffprobe | `tools\` (Gyan.dev essentials build) | ~97 MB |
+| yt-dlp | `tools\yt-dlp.exe` (latest release) | ~10 MB |
+| YuNet face model | `models\face_detection_yunet_2023mar.onnx` | ~1 MB |
+| Whisper model | downloads on first clip, not at setup (~150 MB for `base`) | — |
+
+Nothing already present is downloaded again. The app still opens if a
+download fails — **Settings → First-run setup** shows exactly what is
+missing and lets you retry. `fetch-ffmpeg.ps1` does the same
+provisioning by hand if the network blocks the app. Whisper itself is
+not downloaded: the app shells out to a `whisper` command if one is on
+PATH (`pip install openai-whisper`); without it the app still works,
+just without subtitles.
+
+**From source** — requires **Python 3.9+** and **ffmpeg**:
+
+**Windows:**
 ```powershell
 .\setup.cmd
 .\watch-gui.cmd
@@ -69,25 +121,7 @@ Requires **Python 3.9+** and **ffmpeg**.
 `setup.cmd` creates the local `.venv`, installs Python requirements, and offers
 to install Python and FFmpeg with Winget if they are not already available.
 
-The Inno Setup source for the per-user Windows installer is
-[`installer/ClipWatcher.iss`](installer/ClipWatcher.iss). It creates Start Menu
-shortcuts, optionally a desktop shortcut, and asks whether to download Whisper's
-base model during setup or wait until captions are first generated. Build it
-from the project root with `ISCC.exe installer\ClipWatcher.iss`; the output is
-written under `dist\installer`. The installer packages only the listed source
-files and does not include recordings, clips, logs, local configuration, or
-downloaded models.
-
-Pushing a `v*` tag runs the Windows release workflow, which builds and signs
-the installer before uploading it to GitHub Releases. Configure the repository
-environment `windows-release` with the Actions secrets
-`WINDOWS_CERTIFICATE_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD` from a trusted
-code-signing certificate first. Protect the `v*` tags and require approval for
-the release environment.
-The certificate's private key is used only by the release runner and is never
-included in the installer or source repository.
-
-**Linux / macOS / WSL**:
+**Linux / macOS / WSL:**
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
@@ -98,6 +132,16 @@ chmod +x watch.sh
 
 > The first clip downloads the Whisper model (~150 MB for `base`).
 > The YuNet face-detection model is downloaded automatically on first facecam use.
+
+### Building the Windows installer
+
+See [BUILD_WINDOWS.md](BUILD_WINDOWS.md). In short: run
+`build-windows.cmd` on Windows (Python 3.12 + Inno Setup 7) — it builds
+the single-file exe with PyInstaller, smoke-tests it, and produces
+`installer\Output\ClipWatcher-1.0.0-setup.exe`. The installer source
+is [`installer/ClipWatcher.iss`](installer/ClipWatcher.iss) (fixed
+AppId, so reinstalls upgrade in place; uninstall keeps your clips and
+the downloaded tools/models). There is no auto-updater yet.
 
 ### Optional settings
 
@@ -122,9 +166,19 @@ it contains private values; command-line options override its values.
 ./watch.sh sodapoppin --crf 20 --preset fast      # higher-quality encoding
 ```
 
+```bash
+# VOD — any uploaded video or local file, any video type:
+python vod_clipper.py https://www.youtube.com/watch?v=VIDEO_ID
+python vod_clipper.py ~/Videos/my-video.mp4 --top 10 --cut 3
+python vod_clipper.py ~/Videos/podcast.mp4 --list-only        # rank only, no cutting
+python vod_clipper.py ~/Videos/game.mp4 --layout facecam --transcript notes.srt
+```
+
 ---
 
 ## ⚙️ All Flags
+
+### Live (`clip_watcher.py` / `watch.sh`)
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -159,6 +213,35 @@ it contains private values; command-line options override its values.
 Directories `--rec-dir` `--clips-dir` `--log-dir` default to `rec/` `clips/` `logs/`.
 Binary paths can be overridden with `--ffmpeg` `--ffprobe` `--streamlink` `--whisper`.
 
+### VOD (`vod_clipper.py` / `--vod`)
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--top N` | `10` | how many top moments to rank |
+| `--clip-seconds N` | `30` | clip length in seconds |
+| `--cut N` | `1` | cut the top N moments (`0` = list only) |
+| `--list-only` | off | rank moments, do not cut |
+| `--layout L` | `crop` | `crop` = plain 9:16, `facecam` = face + game |
+| `--cam C` | `auto` | facecam corner: `auto` `tl` `tr` `bl` `br` |
+| `--cam-zoom X` | `1.0` | facecam zoom |
+| `--height N` | `720` | output height px |
+| `--aspect A:B` | `9:16` | output aspect ratio |
+| `--model M` | `base` | whisper model |
+| `--language XX` | auto | force whisper language |
+| `--crf N` | `23` | video quality (0–51) |
+| `--preset P` | `veryfast` | x264 speed/size tradeoff |
+| `--transcript PATH` | off | use a transcript file for scoring + captions |
+| `--transcribe` | off | transcribe the video with Whisper before scoring |
+| `--no-whisper` | off | skip subtitle generation |
+| `--no-hook` | off | skip the hook text burned at the top |
+| `--out-dir PATH` | `clips` | where finished clips go |
+| `--work-dir PATH` | `work` | working files |
+| `--log-dir PATH` | `logs` | logs |
+
+A transcript `.srt` sitting next to a local video (`<video>.srt` or
+`<video>.mp4.srt`) is picked up automatically. For a YouTube link the
+transcript is fetched from the video's captions when available.
+
 ---
 
 ## 🔧 How It Works
@@ -191,6 +274,12 @@ SpikeDetector              ffmpeg cuts clip
 4. **ffmpeg** cuts the clip, YuNet detects the face, stacks cam (top 40%) + game (bottom 60%)
 5. **Whisper** transcribes → word-by-word captions burned in with purple highlight
 
+VOD mode works the same way, except the moments come from the video
+itself instead of live chat: the video is downloaded (YouTube) or read
+locally, then scored on loudness, keywords, speech density and
+emphasis/laughs, and the top moments are cut with the same facecam,
+hook text and captions pipeline.
+
 ---
 
 ## 📁 Output
@@ -201,11 +290,15 @@ clips/   clip-<channel>-<timestamp>.mp4  +  .srt
 logs/    streamlink.log  ffmpeg.log  whisper.log
 ```
 
+On the installed Windows app, clips default to
+`%USERPROFILE%\Videos\Clip Watcher` and working files to
+`%LOCALAPPDATA%\ClipWatcher`.
+
 ---
 
 ## 📝 Notes
 
-- Only works while the channel is **live** — retries every 20 s while offline
+- Live mode only works while the channel is **live** — retries every 20 s while offline
 - **YouTube** chat needs `pip install pytchat` — without it the tool still clips but won't detect spikes automatically
 - YouTube channel live IDs are resolved with Streamlink, with optional `yt-dlp` fallback when installed
 - Twitch ads are skipped automatically via `--twitch-disable-ads` if streamlink supports it
@@ -217,6 +310,7 @@ logs/    streamlink.log  ffmpeg.log  whisper.log
 - Facecam auto-detection prefers corner faces so it is less likely to crop a character in the gameplay
 - Adjust **Face zoom** in the GUI; higher values make the face larger, and the Clips panel previews the resulting output
 - Whisper automatically uses CUDA when available, otherwise CPU; word-level timestamps drive caption highlighting
+- The single-file Windows exe is slower to cold-start than a folder install (it unpacks on every launch) and trips antivirus heuristics more often — see [BUILD_WINDOWS.md](BUILD_WINDOWS.md)
 
 ---
 
