@@ -21,6 +21,11 @@ if not exist .venv\Scripts\python.exe (
 .venv\Scripts\python.exe -m pip install --upgrade pip
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 if errorlevel 1 exit /b 1
+REM PyInstaller is the build tool, not a runtime dependency, so it is
+REM not in requirements.txt -- install it here or the next step fails
+REM with "pyinstaller.exe not found" in a fresh venv.
+.venv\Scripts\python.exe -m pip install pyinstaller
+if errorlevel 1 exit /b 1
 
 echo [2/4] PyInstaller (ClipWatcher.spec --onefile --windowed)...
 .venv\Scripts\pyinstaller.exe --noconfirm --clean ClipWatcher.spec
@@ -52,8 +57,10 @@ echo Smoke tests passed.
 echo [4/4] Inno Setup installer...
 set "ISCC=%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%ProgramFiles%\Inno Setup 7\ISCC.exe"
+if not exist "%ISCC%" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if not exist "%ISCC%" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" (
-  echo ISCC.exe not found. Install Inno Setup 7 from jrsoftware.org/isinfo.php
+  echo ISCC.exe not found. Install Inno Setup 6 or 7 from jrsoftware.org/isinfo.php
   echo then run this again. The single-file exe is already built in dist\.
   exit /b 1
 )
