@@ -39,7 +39,7 @@ exe; the exe unpacks to a throwaway temp folder on every launch.
 ## Build steps
 
 1. On a Windows machine, install **Python 3.12** (with the `py`
-   launcher), **Inno Setup 7** (`jrsoftware.org/isinfo.php`), and a
+   launcher), **Inno Setup 6 or 7** (`jrsoftware.org/isinfo.php`), and a
    working internet connection.
 2. From this folder, run:
    ```cmd
@@ -49,7 +49,9 @@ exe; the exe unpacks to a throwaway temp folder on every launch.
    - **venv + pip** — creates `.venv`, installs `requirements.txt`
      (note: this pulls `openai-whisper` → `torch`, roughly a few GB,
      into the *build venv only*, for the `whisper` CLI; torch is never
-     bundled into the exe).
+     bundled into the exe) **and PyInstaller** (the build tool — it is
+     deliberately not in `requirements.txt`, so the script installs it
+     here; without it the next step fails in a fresh venv).
    - **PyInstaller** — `ClipWatcher.spec` (`--onefile --windowed`,
      UPX off) → `dist\ClipWatcher.exe`.
    - **Smoke tests** — runs the frozen exe three ways:

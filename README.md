@@ -24,27 +24,43 @@
 
 ## ⚡ Quick Start
 
-**Windows** — download the single setup exe from
-[GitHub Releases](https://github.com/itsankyz/clip-watcher/releases)
-(`ClipWatcher-1.0.0-setup.exe`), install it, and launch Clip Watcher.
-On first launch the app downloads ffmpeg, yt-dlp and the face model
+**1. Get it — Windows (recommended)**
+
+Download `ClipWatcher-1.0.0-setup.exe` from
+[GitHub Releases](https://github.com/itsankyz/clip-watcher/releases),
+install it (per-user, no admin needed), and launch Clip Watcher. On
+first launch it downloads ffmpeg, yt-dlp and the face model
 automatically (about 100 MB, with progress) — see
-[First run](#-first-run--what-installs-after-install) below.
+[First run](#-first-run--what-installs-after-install).
 
-**From source** — the GUI, or the CLI:
+> The first installer release isn't published yet — until it is, run
+> from source (step 2) or build the installer yourself, see
+> [BUILD_WINDOWS.md](BUILD_WINDOWS.md).
 
-```bash
-./watch.sh <twitch_channel>                     # Linux / macOS / WSL — Live
-./watch.sh @YouTubeHandle                       # YouTube channel — Live
-./watch.sh https://www.youtube.com/@xQc/live    # YouTube URL — Live
-watch.cmd <twitch_channel>                      # Windows CLI — Live
-watch-gui.cmd                                   # Windows GUI (double-click)
+**2. Or run from source** — needs Python 3.9+ and ffmpeg:
+
+Windows:
+```powershell
+.\setup.cmd
+.\watch-gui.cmd
 ```
 
+Linux / macOS / WSL:
 ```bash
-python vod_clipper.py <youtube-url-or-local-video>   # VOD: find + cut best moments
-python clip_watcher.py --vod <youtube-url-or-local-video> --top 10   # same, via the Live CLI
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+sudo apt install ffmpeg        # macOS: brew install ffmpeg
+./watch.sh xqc
 ```
+
+**3. Make your first clip**
+
+- **Live:** in the GUI, enter a Twitch channel, `@YouTubeHandle`, or
+  stream URL and press **Start watching** — or from the terminal:
+  `./watch.sh xqc`
+- **VOD:** in the GUI's VOD tab, paste a YouTube link or pick a local
+  video and press **Find Best Clips** — or from the terminal:
+  `python vod_clipper.py https://www.youtube.com/watch?v=VIDEO_ID`
 
 ---
 
@@ -85,6 +101,10 @@ timeline. Works on any video type — gaming, tutorial, podcast, music
 The installer is per-user (no admin prompt), adds a Start Menu entry
 and an optional Desktop icon, and installs a single file,
 `ClipWatcher.exe` — one exe, no Python needed.
+
+> The first installer release isn't published yet — until it is, run
+> from source (Quick Start, step 2) or build the installer with
+> `build-windows.cmd`.
 
 ### 🔧 First run — what installs after install
 
@@ -136,12 +156,14 @@ chmod +x watch.sh
 ### Building the Windows installer
 
 See [BUILD_WINDOWS.md](BUILD_WINDOWS.md). In short: run
-`build-windows.cmd` on Windows (Python 3.12 + Inno Setup 7) — it builds
+`build-windows.cmd` on Windows (Python 3.12 + Inno Setup 6 or 7) — it builds
 the single-file exe with PyInstaller, smoke-tests it, and produces
 `installer\Output\ClipWatcher-1.0.0-setup.exe`. The installer source
 is [`installer/ClipWatcher.iss`](installer/ClipWatcher.iss) (fixed
 AppId, so reinstalls upgrade in place; uninstall keeps your clips and
-the downloaded tools/models). There is no auto-updater yet.
+the downloaded tools/models). There is no auto-updater yet. The
+[release workflow](.github/workflows/release-windows.yml) does the same
+build automatically when you push a tag like `v1.0.0`.
 
 ### Optional settings
 
@@ -172,7 +194,12 @@ python vod_clipper.py https://www.youtube.com/watch?v=VIDEO_ID
 python vod_clipper.py ~/Videos/my-video.mp4 --top 10 --cut 3
 python vod_clipper.py ~/Videos/podcast.mp4 --list-only        # rank only, no cutting
 python vod_clipper.py ~/Videos/game.mp4 --layout facecam --transcript notes.srt
+python clip_watcher.py --vod <youtube-url-or-local-video>     # same, via the Live CLI (cuts the top moment)
 ```
+
+`clip_watcher.py --vod` forwards the shared options (layout, model,
+quality, ...). For `--top`, `--cut`, `--clip-seconds`, `--transcript`
+and the rest, use `vod_clipper.py` directly.
 
 ---
 
@@ -205,6 +232,7 @@ python vod_clipper.py ~/Videos/game.mp4 --layout facecam --transcript notes.srt
 | `--rec-keep-gb N` | `2` | maximum space for completed recordings; oldest files are removed first |
 | `--chat-max-retries N` | `10` | stop after N consecutive chat connection errors; `0` = unlimited |
 | `--discord-webhook-url URL` | off | send the clip filename to a Discord webhook |
+| `--no-twitch-ads` | off | skip Twitch ads if streamlink supports it |
 | `--no-whisper` | off | skip subtitle generation |
 | `--max-clips N` | `0` | stop after N clips, `0` = never stop |
 | `--verbose` | off | log every chat bucket |
@@ -299,7 +327,7 @@ On the installed Windows app, clips default to
 ## 📝 Notes
 
 - Live mode only works while the channel is **live** — retries every 20 s while offline
-- **YouTube** chat needs `pip install pytchat` — without it the tool still clips but won't detect spikes automatically
+- **YouTube** chat uses `pytchat` (installed with `requirements.txt`) — without it the tool still clips but won't detect spikes automatically
 - YouTube channel live IDs are resolved with Streamlink, with optional `yt-dlp` fallback when installed
 - Twitch ads are skipped automatically via `--twitch-disable-ads` if streamlink supports it
 - `--latency` gives the recorder extra flush time; the cutter compensates so the requested pre/post window stays aligned
