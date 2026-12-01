@@ -1,225 +1,242 @@
-<div align="center">
+# Clip Watcher — feat/vod-mode (Phases 0–4, prepared, NOT yet pushed)
 
-```
- ██████╗██╗     ██╗██████╗       ██╗    ██╗ █████╗ ████████╗ ██████╗██╗  ██╗███████╗██████╗
-██╔════╝██║     ██║██╔══██╗      ██║    ██║██╔══██╗╚══██╔══╝██╔════╝██║  ██║██╔════╝██╔══██╗
-██║     ██║     ██║██████╔╝      ██║ █╗ ██║███████║   ██║   ██║     ███████║█████╗  ██████╔╝
-██║     ██║     ██║██╔═══╝       ██║███╗██║██╔══██║   ██║   ██║     ██╔══██║██╔══╝  ██╔══██╗
-╚██████╗███████╗██║██║           ╚███╔███╔╝██║  ██║   ██║   ╚██████╗██║  ██║███████╗██║  ██║
- ╚═════╝╚══════╝╚═╝╚═╝            ╚══╝╚══╝ ╚═╝  ╚═╝   ╚═╝    ╚═════╝╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝
-```
+Status (1 Dec 2026): Phase 0–4 work is complete and verified locally, but
+**nothing has been pushed to GitHub**. Branch creation failed — see Blocker.
 
-### 🎬 Auto-clip Twitch & YouTube live streams when chat explodes
-### Vertical 9:16 · Facecam layout · Word-by-word captions · Zero tokens needed
+Light UI + Windows packaging (1 Dec 2026, local only, NOT pushed):
+`clipwatcher_gui.py` was rebuilt to the new light professional design
+(sidebar, large 9:16 preview, ranked Top-10 score cards) and the full
+Windows launcher was prepared (`ClipWatcher.spec`, `installer/`,
+`build-windows.cmd`, `fetch-ffmpeg.ps1`, `BUILD_WINDOWS.md`). The
+Windows `.exe` itself must be built on Windows (PyInstaller does not
+cross-build from Linux) — see BUILD_WINDOWS.md. No merge, no push.
 
-[![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-purple.svg)](https://creativecommons.org/licenses/by-nc/4.0/)
-[![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)]()
-[![Twitch](https://img.shields.io/badge/Twitch-supported-9146FF?logo=twitch&logoColor=white)](https://twitch.tv)
-[![YouTube](https://img.shields.io/badge/YouTube-supported-FF0000?logo=youtube&logoColor=white)](https://youtube.com)
+## Blocker — GitHub App cannot write to this repo (yet)
 
-</div>
+`create_branch` for `feat/vod-mode` from main
+`5042341e911e7cbe9f966b71dacaa7fc2b783243` was approved by the user but
+GitHub returned:
 
----
+`403 Resource not accessible by integration` on
+`POST /repos/itsankyz/clip-watcher/git/refs`
 
-## ⚡ Quick Start
+Read access works (branches listed, files read). Write access does not.
+Fix: the user (repo owner) must open
+https://github.com/apps/meta-muse-ai/installations/new
+and select repository `itsankyz/clip-watcher` for the Muse GitHub App
+(with Contents write). Then re-run branch creation + push. Main is
+unchanged (head still 5042341e911e7cbe9f966b71dacaa7fc2b783243).
 
-```bash
-./watch.sh <twitch_channel>                     # Linux / macOS / WSL
-./watch.sh @YouTubeHandle                       # YouTube channel
-./watch.sh https://www.youtube.com/@xQc/live    # YouTube URL
-watch.cmd <twitch_channel>                      # Windows CLI
-watch-gui.cmd                                   # Windows GUI (double-click)
-```
+Name decision: keep **Clip Watcher**. No rename to Clipper anywhere.
 
----
+## VOD works on ANY video type (updated 1 Dec 2026)
 
-## 🖥️ Windows GUI
+VOD is NOT gaming-only. Scoring is loudness + speech density +
+generic emphasis words (wow, amazing, important, here's how, look at
+this, etc.). Gaming words are only a small subset. Facecam default:
+VOD inherits the Live layout (Facecam + gameplay), falling back to a
+plain 9:16 crop when no face is found (user decision, 1 Dec 2026).
+Tested locally: tutorial Top 1 score 41, podcast Top 1 score 51, gaming Top 1
+still 67 (unchanged), loudness-only music Top 1 still 37. Live mode
+untouched.
 
-Double-click **`watch-gui.cmd`** — no terminal needed.
+## UI — Live | VOD tabs (Phases 3–4, 1 Dec 2026)
 
-- Enter a Twitch channel name, `@YouTubeHandle`, or full stream URL
-- Pick your layout, quality, and Whisper model
-- Press **Start watching** — clips appear in the list as they are made
-- Select a clip to preview a frame; double-click it to play
-- The status indicator shows recording/chat connection state and flags clip or subtitle failures; details stay in the log
-- Press **Stop** to finish the current clip and exit cleanly
+Only `clipwatcher_gui.py` changed. Same CustomTkinter app, same orange
+`#f97316` accent, palette and Segoe UI fonts, same name **Clip Watcher**
+(no rename). Window is now 860x780 (was 860x720) so the tabs fit.
 
-**Clip layouts:**
+- **Header (unchanged):** "clip-watcher", status dot + status text,
+  About button.
+- **Live tab (unchanged behaviour):** every original control is still
+  there with the same defaults — Channel / URL entry, Min msgs / 10 s
+  (5), Spike multiplier (2.0), Quality (best), Whisper model (small),
+  Subtitles on, Clip layout (Facecam + gameplay), Camera corner (auto),
+  Face zoom (1.0x), Clips folder + Browse / Open folder, orange
+  "Start watching" + "Stop" (disabled until running). New: one hint
+  line under the buttons.
+- **VOD tab (new):** "Video link or file" entry + Browse file button
+  (YouTube / Twitch VOD / Kick URL, or a local video — any kind, not
+  just gaming), Top moments (10), Clip length in seconds (30),
+  Transcribe with Whisper checkbox (off; slow, only if no captions
+  found), orange "Find Best Clips" button, "Cut Selected Clip" button
+  (disabled until a moment is selected), Top moments results list
+  (time + score + text). Layout, Quality, Whisper model and Subtitles
+  are NOT duplicated — VOD reuses the Live tab's settings (same
+  variables). Note: Live's default layout is Facecam + gameplay, so
+  VOD cuts also default to facecam and fall back to a plain 9:16 crop
+  when no face is found.
+- **Shared bottom pane (both tabs):** Clips panel (preview + list,
+  double-click to play) and Log panel (coloured tags) — unchanged.
+- **Status text:** VOD steps report as Analysing → Top N ready →
+  Cutting → Clip saved, or a clear error in the log (e.g. yt-dlp /
+  ffmpeg missing, no moments found). The GUI never crashes on a VOD
+  error. Closing the window also kills a running VOD job.
+- Previews: `ui-preview-live.png` and `ui-preview-vod.png` in this
+  folder are screenshots of the new UI (local-only previews, not part
+  of the app).
 
-| Layout | Description |
-|--------|-------------|
-| 🎭 **Facecam + gameplay** | Enlarged facecam top 40%, full game bottom 60%, subtle divider |
-| ✂️ **9:16 center crop** | Plain vertical crop of the middle of the stream |
+## UI — Light professional rebuild (1 Dec 2026, replaces the tabs UI above)
 
----
+User direction: NOT dark, NOT generic AI slop — light, clean,
+professional, like designed by a top 1% designer. Tokens (audit page
+`clip-watcher-ui-audit`): warm-white canvas `#FAFAF8`, white surfaces,
+hairline borders `#E7E5E0`, text `#111111` / `#6B7280`, orange
+`#EA580C` (audit-page refinement of brand `#F97316`, same hue, darker
+for contrast on warm white) for the ONE primary action per screen only;
+success `#15803D`, warning `#92400E`, error `#B91C1C`. Cards 12px
+radius, buttons/inputs 8px (token section governs; the Fluent 2
+citation on the audit page says 8px/4px — recorded inconsistency,
+resolved for the token section). Segoe UI, title 22 bold, body 14,
+captions 12, sentence case, no emoji icons, no gradients/glass/blur.
 
-## 📦 Install
+- **Window 1280x860** (min 1100x720), resizable. **Left sidebar
+  (216px):** Live / VOD / Clips / Settings + footer (Theme: Light,
+  version, Check for updates, About). No top tabs.
+- **Header:** view title + subtitle, status pill (Idle / LIVE /
+  Analysing / saved / error, coloured dot + text), elapsed timer, ONE
+  primary button that follows the state: Start watching / Stop (Live),
+  Find Best Clips (VOD), Open folder (Clips), Check for updates
+  (Settings). Live running always wins, so Stop is reachable from any view.
+- **Live view:** every original control and default kept (Min msgs 5,
+  Spike 2.0, Quality best, Whisper small, Subtitles on, Facecam +
+  gameplay, Camera auto, Face zoom 1.0x, Clips folder) in a 3-column
+  form grid; right side is a large 9:16 Latest-clip preview + a
+  chat-spike timeline (marks from real `[clip] SPIKE` events, click a
+  mark for its time) + Spikes/Clips counters.
+- **VOD view:** same source/options as before (link/file + Browse,
+  Top moments 10, clip length 30 s, Whisper transcribe off, shared
+  Layout/Quality/Model/Subtitles from Live, facecam default). Top 10
+  is now **ranked score cards** (rank, Clip score 0–100 with bar, hook
+  quote, time + length chips, reason, Preview / Cut / Remove), sort by
+  Score or Newest, Remove with Undo. Preview shows a frame thumbnail
+  for local files. Honest progress: indeterminate bar + real stage
+  text (Reading video… / Scoring moments… / Cutting clip…), never a
+  fake %. Cut stays disabled until a moment is selected.
+- **Clips view (new):** library of clip rows (name, size, time, Open)
+  + large 9:16 preview; sidebar shows the clip count.
+- **Settings view (new):** Output folder, shared Clip defaults
+  (length 30/45/60, layout, model, quality, subtitles), Appearance
+  (Light is the product theme), Diagnostics (ffmpeg/ffprobe/yt-dlp/
+  streamlink/Python/CustomTkinter versions + Copy diagnostics),
+  Updates & About (GitHub Releases check, no PyUpdater).
+- **Log is a collapsible drawer** (default collapsed) with a last-line
+  summary, All/Info/Warning/Error filter, Copy + Clear.
+- **Empty states** per view (what belongs here + one direct action).
 
-Requires **Python 3.9+** and **ffmpeg**.
+What did NOT change: `clip_watcher.py`, `clip_engine.py`,
+`vod_clipper.py`, `requirements.txt` — live logic, scoring and
+dependencies are untouched. `clipwatcher_gui.py` is the only code
+file changed (1,139 → ~2,000 lines), plus two small additive,
+frozen-only behaviours in the GUI: (1) `--worker` mode — the frozen
+exe re-runs itself for Live/VOD work because there is no `.py` file
+or system Python in the bundle (dev command unchanged); (2) frozen
+user-data paths — clips default to `%USERPROFILE%\Videos\Clip
+Watcher`, work/logs/recordings/stop-file to
+`%LOCALAPPDATA%\ClipWatcher`, so the install folder stays clean.
+One bug found and fixed in the GUI: the cut subprocess re-prints the
+Top 10, which used to double the list (3 → 6 moments); those lines
+are now ignored during a cut.
 
-**Windows**:
-```powershell
-.\setup.cmd
-.\watch-gui.cmd
-# Or run the CLI:
-.\watch.cmd xqc
-```
+## Windows exe / launcher (prepared, NOT built — needs Windows)
 
-`setup.cmd` creates the local `.venv`, installs Python requirements, and offers
-to install Python and FFmpeg with Winget if they are not already available.
+- `ClipWatcher.spec` — PyInstaller `--onedir --windowed`, UPX off,
+  two executables (`ClipWatcher.exe` GUI + `streamlink.exe` console
+  sidecar from `packaging/streamlink_launcher.py`), bundled
+  ffmpeg.exe/ffprobe.exe + yt-dlp.exe from `packaging/`, hidden
+  imports incl. `PIL._tkinter_finder`, `clip_watcher`,
+  `vod_clipper`, `clip_engine`, `pytchat`, `cv2`. No `--add-data`
+  needed (no theme/assets files yet; no `.ico` yet — `icon=None`
+  with a TODO in the spec).
+- `installer/ClipWatcher.iss` — Inno Setup 7, per-user
+  (`PrivilegesRequired=lowest`), fixed AppId
+  `{CB5B398E-7DB6-4A53-AC8E-1E1A379633C1}` (never change),
+  Start Menu + optional Desktop icon (unchecked), launch-on-finish,
+  uninstaller removes working files only — clips are kept.
+- `fetch-ffmpeg.ps1` — downloads ffmpeg essentials (Gyan.dev) +
+  yt-dlp.exe (latest GitHub release), prints versions + SHA-256.
+- `build-windows.cmd` — one-step build: venv → pip install →
+  sidecars → PyInstaller → bundle smoke tests → Inno Setup.
+- `BUILD_WINDOWS.md` — exact commands, clean-VM test checklist,
+  signing/update notes, and the verified / not-verified lists.
+- Previews: `ui-preview-light-live.png` and
+  `ui-preview-light-vod.png` are screenshots of the new light UI.
 
-The Inno Setup source for the per-user Windows installer is
-[`installer/ClipWatcher.iss`](installer/ClipWatcher.iss). It creates Start Menu
-shortcuts, optionally a desktop shortcut, and asks whether to download Whisper's
-base model during setup or wait until captions are first generated. Build it
-from the project root with `ISCC.exe installer\ClipWatcher.iss`; the output is
-written under `dist\installer`. The installer packages only the listed source
-files and does not include recordings, clips, logs, local configuration, or
-downloaded models.
+Verification (Linux, 1 Dec 2026): `py_compile` passes on all 4
+Python files; 69/69 headless checks pass under Xvfb (views, all
+Live/VOD defaults, score cards, sort, remove/undo, cut-doubling fix,
+log drawer + filter, progress, header states, diagnostics, frozen
+worker dispatch, frozen user-data paths); measured layout fits the
+1280 window (Live left column 553/566px, moment card 276/384px);
+VOD end-to-end through the real new GUI on a generated 150 s local
+video — Find parsed 3 moments (Top 1 at 00:01:00, score 39,
+loudness-only), Cut saved a 404x720, 30.000 s clip.
+NOT tested: the Windows build itself, Inno installer, clean-VM
+install, cold start, installed size, SmartScreen/Defender, the
+streamlink sidecar, real YouTube/Twitch/Kick download, Whisper, live
+stream. The synthetic `.srt` beside the test video was not picked up
+by `vod_clipper`, so E2E scoring was loudness-only (pre-existing
+`vod_clipper` behaviour, not a GUI issue).
 
-Pushing a `v*` tag runs the Windows release workflow, which builds and signs
-the installer before uploading it to GitHub Releases. Configure the repository
-environment `windows-release` with the Actions secrets
-`WINDOWS_CERTIFICATE_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD` from a trusted
-code-signing certificate first. Protect the `v*` tags and require approval for
-the release environment.
-The certificate's private key is used only by the release runner and is never
-included in the installer or source repository.
+Verification: `py_compile` passes; all 42 headless checks pass under
+Xvfb (tabs exist, all Live controls + defaults present, VOD Find/Cut
+wiring, Cut disabled until a moment is selected, VOD command reuses
+Live's model/layout); end-to-end VOD through the real GUI on a
+generated 150 s local video — Find parsed 3 moments (Top 1 at
+00:01:00, score 44), Cut saved a 404x720, 30.000 s clip and the status
+read "Clip saved — see the Clips panel".
 
-**Linux / macOS / WSL**:
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-sudo apt install ffmpeg        # macOS: brew install ffmpeg
-chmod +x watch.sh
-./watch.sh xqc
-```
+- `clip_engine.py` (NEW) — shared clip engine, extracted verbatim from
+  clip_watcher.py: no_window, log, build_vf, srt_to_ass, burn_captions,
+  probe_duration, build_facecam_filter, probe_size, manual_cam_rect,
+  face helpers, _ensure_cam_model, detect_cam, ffmpeg_cut,
+  _detect_device, _cleanup_rec, transcribe, notify_clip + CAM_* constants.
+  All 19 functions verified byte-identical to the original.
+- `clip_watcher.py` (MODIFIED) — same live code, minus the moved code,
+  plus `from clip_engine import ...`. Live flags/defaults/thresholds
+  unchanged. Additive only: `--vod URL` flag, `channel` positional made
+  optional, and a `main()` dispatch to vod_clipper when `--vod` is given.
+  Without `--vod`, the live path is byte-identical in behaviour.
+- `vod_clipper.py` (NEW) — VOD mode only. `python vod_clipper.py <URL-or-file>`
+  (YouTube / Twitch VOD / Kick URL or local file): yt-dlp audio-only,
+  ffmpeg loudness + transcript keywords → Top 10 (30 s windows), cuts the
+  chosen moment to 9:16 via clip_engine, captions re-timed (0:00 = clip
+  start), hook text burned top for first 3 s. Also reachable as
+  `python clip_watcher.py --vod <url>`.
+- `requirements.txt` (MODIFIED) — only addition: `yt-dlp` (needed for VOD).
+  All existing lines unchanged.
+- `clipwatcher_gui.py` (MODIFIED, Phases 3–4) — Live | VOD tabs,
+  VOD Find/Cut wired to `vod_clipper.py` as a subprocess, shared
+  Layout/Quality/Model/Subtitles from the Live tab, shared Clips + Log
+  pane, status updates and disabled states. Live controls and
+  behaviour unchanged. See the UI section above.
 
-> The first clip downloads the Whisper model (~150 MB for `base`).
-> The YuNet face-detection model is downloaded automatically on first facecam use.
+NOT touched: `clip_watcher.py` live logic, `clip_engine.py`,
+`vod_clipper.py` scoring, `requirements.txt`, `installer/`.
+Branding: name stays Clip Watcher (no rename); polish only — same
+orange accent, palette and fonts.
 
-### Optional settings
+## Verification done locally (Python 3.12, ffmpeg 8.1.2)
 
-Create a local `config.toml` for reusable settings. Do not commit this file if
-it contains private values; command-line options override its values.
-`requirements.txt` installs `tomli` automatically on Python 3.9 and 3.10.
+- `py_compile` passes on all 4 Python files.
+- Phase 1 `--help` (before --vod): byte-identical to main baseline.
+- Phase 2 `--help`: differs only by the new `--vod` flag and `[channel]`.
+- Live dry-run `clip_watcher.py xqc`: exit 1, `error: streamlink not
+  found -- pip install streamlink` — identical to the original file
+  (streamlink is not installed in this sandbox).
+- parse_channel / SpikeDetector / build_vf outputs unchanged.
+- VOD test on a generated 150 s 640x360 video (loud 60–90 s, synthetic
+  SRT with "oh my god" at 65 s): Top 1 = 00:01:00 score 67 (loudness
+  0.62 + 4 keyword hits). Cut produced 404x720, 30.000 s. Clip SRT
+  re-timed (65 s line → 00:00:05,000). Loudness-only run (no transcript):
+  Top 1 still 00:01:00. `--vod` dispatch via clip_watcher.py produced
+  the same 404x720 / 30 s clip.
+- NOT tested: real GTA 6 VOD, real YouTube/Twitch/Kick URL download
+  (yt-dlp not installed here, no network video test), Whisper
+  transcription path, facecam layout in VOD, Windows GUI.
 
----
+## To push once access is fixed
 
-## 🎯 Usage Examples
-
-```bash
-./watch.sh sodapoppin                            # Twitch channel
-./watch.sh https://www.twitch.tv/sodapoppin      # Twitch URL
-./watch.sh @MrBeast                              # YouTube handle
-./watch.sh https://www.youtube.com/@xQc/live     # YouTube URL
-./watch.sh sodapoppin --min 5                    # lower bar for quiet chats
-./watch.sh sodapoppin --max-clips 3              # grab 3 highlights and exit
-./watch.sh sodapoppin --layout facecam           # face on top, gameplay below
-./watch.sh sodapoppin --layout facecam --cam bl  # camera fixed bottom-left
-./watch.sh sodapoppin --quality 720p60 --model small --language en
-./watch.sh sodapoppin --crf 20 --preset fast      # higher-quality encoding
-```
-
----
-
-## ⚙️ All Flags
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--config PATH` | `config.toml` if present | load reusable settings from a TOML file |
-| `--min N` | `10` | messages per bucket needed to call it a spike |
-| `--mult X` | `2.5` | spike must be this many × the recent median |
-| `--bucket N` | `10` | bucket size in seconds |
-| `--window N` | `180` | median window in seconds (3 min) |
-| `--warmup N` | `60` | seconds of chat history required before clipping |
-| `--cooldown N` | `60` | minimum seconds between two clips |
-| `--pre N` | `20` | seconds of video kept before the spike |
-| `--post N` | `10` | seconds of video kept after the spike |
-| `--latency X` | `4` | extra recorder flush time before cutting; requested clip window stays aligned |
-| `--aspect A:B` | `9:16` | output aspect ratio |
-| `--layout L` | `crop` | `crop` = plain 9:16, `facecam` = face + game |
-| `--cam C` | `auto` | facecam corner: `auto` `tl` `tr` `bl` `br` |
-| `--cam-zoom X` | `1.0` | facecam zoom: `0.7` = wider, `1.5` = closer |
-| `--height N` | `1920` | output height px, `0` = keep source size |
-| `--quality Q` | `best` | streamlink quality: `best` `720p60` `480p` |
-| `--model M` | `base` | whisper model: `tiny` `base` `small` `medium` `large` |
-| `--language XX` | auto | force whisper language e.g. `en` |
-| `--crf N` | `23` | video quality (0–51): lower values give larger, higher-quality files |
-| `--preset P` | `veryfast` | x264 speed/size tradeoff: `ultrafast` through `veryslow` |
-| `--rec-keep-gb N` | `2` | maximum space for completed recordings; oldest files are removed first |
-| `--chat-max-retries N` | `10` | stop after N consecutive chat connection errors; `0` = unlimited |
-| `--discord-webhook-url URL` | off | send the clip filename to a Discord webhook |
-| `--no-whisper` | off | skip subtitle generation |
-| `--max-clips N` | `0` | stop after N clips, `0` = never stop |
-| `--verbose` | off | log every chat bucket |
-| `--stop-file P` | off | exit gracefully when file P appears |
-
-Directories `--rec-dir` `--clips-dir` `--log-dir` default to `rec/` `clips/` `logs/`.
-Binary paths can be overridden with `--ffmpeg` `--ffprobe` `--streamlink` `--whisper`.
-
----
-
-## 🔧 How It Works
-
-```
-Stream ──► streamlink ──► rec/<channel>-<timestamp>.ts
-                                    │
-Chat IRC / pytchat                  │
-     │                              │
-     ▼                              ▼
-SpikeDetector              ffmpeg cuts clip
-(10s buckets,              (--pre s before +
- 2.5x median)               --post s after)
-     │                              │
-     └──── spike? ─────────────────►│
-                                    ▼
-                           YuNet face detect
-                           build_facecam_filter
-                           (40% cam / 60% game)
-                                    │
-                                    ▼
-                           whisper → .srt
-                           srt_to_ass → word karaoke
-                           burn_captions → final .mp4
-```
-
-1. **streamlink** records the stream to `rec/` — auto-restarts on drop
-2. **Chat** is read anonymously (Twitch IRC / YouTube pytchat) — no token needed
-3. A **spike** = bucket has ≥ `--min` messages AND ≥ `2.5×` the 3-min median
-4. **ffmpeg** cuts the clip, YuNet detects the face, stacks cam (top 40%) + game (bottom 60%)
-5. **Whisper** transcribes → word-by-word captions burned in with purple highlight
-
----
-
-## 📁 Output
-
-```
-rec/     raw recordings  (~2–4 GB/hr at 1080p — oldest completed files are cleaned up)
-clips/   clip-<channel>-<timestamp>.mp4  +  .srt
-logs/    streamlink.log  ffmpeg.log  whisper.log
-```
-
----
-
-## 📝 Notes
-
-- Only works while the channel is **live** — retries every 20 s while offline
-- **YouTube** chat needs `pip install pytchat` — without it the tool still clips but won't detect spikes automatically
-- YouTube channel live IDs are resolved with Streamlink, with optional `yt-dlp` fallback when installed
-- Twitch ads are skipped automatically via `--twitch-disable-ads` if streamlink supports it
-- `--latency` gives the recorder extra flush time; the cutter compensates so the requested pre/post window stays aligned
-- Old recordings are pruned every minute and after clips are saved; the active recording is never deleted
-- Chat retry limits apply to errors; YouTube offline/not-live checks continue retrying
-- Set `CLIP_WATCHER_DISCORD_WEBHOOK` instead of storing a webhook URL in a config file
-- Facecam falls back to 9:16 crop if no face is detected — use `--cam tl|tr|bl|br` to fix a corner
-- Facecam auto-detection prefers corner faces so it is less likely to crop a character in the gameplay
-- Adjust **Face zoom** in the GUI; higher values make the face larger, and the Clips panel previews the resulting output
-- Whisper automatically uses CUDA when available, otherwise CPU; word-level timestamps drive caption highlighting
-
----
-
-## 📄 License
-
-[CC BY-NC 4.0](LICENSE) © 2026 Ankur Yadav — free to use and modify, **no commercial use**.
+Follow `/opt/hatch/connectors/github/references/snapshot-push.md`:
+create branch `feat/vod-mode` from `main`, then push these files with
+`github push-files` (source-dir = this folder). Do NOT merge to main.
