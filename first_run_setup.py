@@ -34,6 +34,7 @@ Rules this module follows:
     assets/download_model.py (and clip_engine.CAM_MODEL_URL).
 """
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -93,6 +94,17 @@ def whisper_cache_dir():
 def _status(key, label, status, detail, path=None):
     return {"key": key, "label": label, "status": status,
             "detail": detail, "path": path}
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 256)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest().lower()
 
 
 def _runs_ok(path, args, timeout=30):
@@ -203,7 +215,11 @@ def check_all(base=None, model="small"):
                              "not found — will download (~1 MB)", yunet))
 
     whisper = shutil.which("whisper")
-    if not whisper:
+    has_inprocess = (
+        importlib.util.find_spec("faster_whisper") is not None
+        or importlib.util.find_spec("whisper") is not None
+    )
+    if not whisper and not has_inprocess:
         items.append(_status("whisper", "Whisper", "not-installed",
                              "not found — install Python + "
                              "'pip install openai-whisper' for subtitles, "
@@ -213,6 +229,9 @@ def check_all(base=None, model="small"):
         if os.path.exists(model_file):
             items.append(_status("whisper", f"Whisper model ({model})",
                                  "ready", model_file, model_file))
+        elif has_inprocess and not whisper:
+            items.append(_status("whisper", f"Whisper ({model})",
+                                 "ready", "in-process Python whisper ready"))
         else:
             items.append(_status("whisper", f"Whisper model ({model})",
                                  "missing",
@@ -279,6 +298,19 @@ def _install_ytdlp(base, progress):
             return _status("yt-dlp", "yt-dlp", "failed",
                            "yt-dlp.exe not in the latest GitHub release")
         url = asset["browser_download_url"]
+        sums_asset = next((a for a in release.get("assets", [])
+                           if a.get("name") == "SHA2-256SUMS"), None)
+        expected_sha = None
+        if sums_asset:
+            sums_req = urllib.request.Request(
+                sums_asset["browser_download_url"],
+                headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(sums_req, timeout=30) as sresp:
+                for line in sresp.read().decode("utf-8", errors="replace").splitlines():
+                    parts = line.strip().split()
+                    if len(parts) >= 2 and parts[1].lstrip("*") == "yt-dlp.exe":
+                        expected_sha = parts[0].lower()
+                        break
     except Exception as exc:  # noqa: BLE001 - reported, not raised
         return _status("yt-dlp", "yt-dlp", "failed",
                        f"could not find the latest release: {exc}")
@@ -287,6 +319,13 @@ def _install_ytdlp(base, progress):
     if not ok:
         return _status("yt-dlp", "yt-dlp", "failed",
                        f"download failed: {err}")
+    if expected_sha and _sha256_file(dest) != expected_sha:
+        try:
+            os.remove(dest)
+        except OSError:
+            pass
+        return _status("yt-dlp", "yt-dlp", "failed",
+                       "SHA-256 checksum verification failed for yt-dlp.exe")
     if not _runs_ok(dest, ["--version"]):
         return _status("yt-dlp", "yt-dlp", "failed",
                        "installed but will not run")
@@ -330,10 +369,11 @@ def _install_whisper_model(base, model, progress):
     tmp = tempfile.mkdtemp(prefix="clipwatcher-whisper-")
     try:
         silent = os.path.join(tmp, "silence.wav")
+        win_flags = {"creationflags": 0x08000000} if os.name == "nt" else {}
         proc = subprocess.run(
             [ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
              "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "1",
-             silent], capture_output=True, timeout=60)
+             silent], capture_output=True, timeout=60, **win_flags)
         if proc.returncode != 0 or not os.path.exists(silent):
             return _status("whisper", f"Whisper model ({model})", "failed",
                            "could not make a silent test clip")
@@ -343,7 +383,7 @@ def _install_whisper_model(base, model, progress):
         proc = subprocess.run(
             [whisper, "--model", model, "--output_format", "srt",
              "--output_dir", tmp, silent],
-            capture_output=True, timeout=900)
+            capture_output=True, timeout=900, **win_flags)
         if os.path.exists(model_file):
             return _status("whisper", f"Whisper model ({model})", "ready",
                            model_file, model_file)

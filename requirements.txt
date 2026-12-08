@@ -2,6 +2,7 @@ streamlink
 openai-whisper
 opencv-python-headless
 pytchat
+youtube-transcript-api
 tomli; python_version < "3.11"
 customtkinter>=5.2
 yt-dlp
