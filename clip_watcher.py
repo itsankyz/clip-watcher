@@ -35,6 +35,7 @@ from clip_engine import (
     CAM_ZOOM_DEFAULT,
     CAM_ZOOM_MAX,
     CAM_ZOOM_MIN,
+    WhisperSession,
     _cleanup_rec,
     build_facecam_filter,
     build_vf,
@@ -44,8 +45,10 @@ from clip_engine import (
     manual_cam_rect,
     no_window,
     notify_clip,
+    open_rotating_log,
     probe_duration,
     probe_size,
+    resolve_binary,
     transcribe,
 )
 
@@ -63,30 +66,33 @@ def parse_channel(target):
     t = target.strip()
 
     # ---- YouTube ----
-    yt_patterns = ("youtube.com/", "youtu.be/", "youtube.com/@")
-    if any(p in t for p in yt_patterns) or t.startswith("@"):
-        # direct video URL: youtube.com/watch?v=ID or youtube.com/live/ID
-        vid = re.search(r"(?:watch\?v=|/live/)([A-Za-z0-9_-]{11})", t)
+    yt_patterns = ("youtube.com/", "youtu.be/", "youtube.com/@", "youtube.com")
+    if any(p in t.lower() for p in yt_patterns) or t.startswith("@"):
+        vid = re.search(r"(?:watch\?v=|/live/|youtu\.be/|/shorts/)([A-Za-z0-9_-]{11})", t)
         if vid:
             login = vid.group(1)
-            url = f"https://www.youtube.com/watch?v={login}"
-            return PLATFORM_YOUTUBE, login, url
-        # channel handle: /@handle or bare @handle
+            return PLATFORM_YOUTUBE, login, f"https://www.youtube.com/watch?v={login}"
+
         handle = re.search(r"/@([A-Za-z0-9_.-]+)", t)
         if handle:
             login = handle.group(1)
-        elif t.startswith("@"):
-            login = t.lstrip("@")
-        else:
-            # youtu.be/ID
-            m = re.search(r"youtu\.be/([A-Za-z0-9_-]{11})", t)
-            if m:
-                login = m.group(1)
-                url = f"https://www.youtube.com/watch?v={login}"
-                return PLATFORM_YOUTUBE, login, url
-            login = re.split(r"[/?#]", t.split("://", 1)[-1].lstrip("/"))[-1]
-        url = f"https://www.youtube.com/@{login}/live"
-        return PLATFORM_YOUTUBE, login, url
+            return PLATFORM_YOUTUBE, login, f"https://www.youtube.com/@{login}/live"
+
+        if t.startswith("@"):
+            login = t.lstrip("@").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", login):
+                raise SystemExit(f"error: cannot parse a YouTube handle from {target!r}")
+            return PLATFORM_YOUTUBE, login, f"https://www.youtube.com/@{login}/live"
+
+        parsed = urllib.parse.urlsplit(t if "://" in t else f"https://{t}")
+        segs = [s for s in parsed.path.split("/") if s]
+        if len(segs) >= 2 and segs[0].lower() in ("channel", "c", "user"):
+            login = segs[1]
+            return PLATFORM_YOUTUBE, login, f"https://www.youtube.com/{segs[0]}/{login}/live"
+        if len(segs) == 1 and segs[0].lower() not in ("live", "watch", "feed", "results", "shorts"):
+            login = segs[0].lstrip("@")
+            return PLATFORM_YOUTUBE, login, f"https://www.youtube.com/@{login}/live"
+        raise SystemExit(f"error: cannot parse a YouTube channel or video from {target!r}")
 
     # ---- Twitch ----
     if t.lower().startswith("twitch:"):
@@ -112,7 +118,7 @@ class SpikeDetector:
         capacity = max(1, window // bucket)
         self.warmup_buckets = min(max(1, math.ceil(warmup / bucket)), capacity)
         self.history = collections.deque(maxlen=capacity)
-        self.last_spike = 0.0
+        self.last_spike = float("-inf")
         self.count = 0
         self.last = (0, 0.0)
 
@@ -200,7 +206,7 @@ class Recorder(threading.Thread):
             log(f"[rec] recording -> {path}")
             with self.lock:
                 self.path = path
-            with open(log_path, "ab") as logf:
+            with open_rotating_log(log_path) as logf:
                 try:
                     self.proc = subprocess.Popen(
                         self._command(path),
@@ -437,7 +443,7 @@ class YouTubeChat(_ChatBase):
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             log(f"[chat] streamlink could not resolve YouTube live ID: {exc}")
 
-        yt_dlp = shutil.which("yt-dlp")
+        yt_dlp = resolve_binary(None, "yt-dlp")
         if yt_dlp:
             try:
                 out = subprocess.check_output(
@@ -457,6 +463,7 @@ class Transcriber(threading.Thread):
         super().__init__(daemon=True, name="whisper")
         self.args = args
         self.jobs = queue.Queue()
+        self.session = WhisperSession()
 
     def submit(self, clip):
         self.jobs.put(clip)
@@ -471,7 +478,7 @@ class Transcriber(threading.Thread):
             try:
                 if clip is None:
                     return
-                transcribe(self.args.whisper, clip, self.args)
+                transcribe(self.args.whisper, clip, self.args, session=self.session)
             except Exception as exc:
                 log(f"[whisper] error: {exc}")
             finally:
@@ -601,13 +608,15 @@ class Clipper(threading.Thread):
         if args.cam != "auto":
             width, height = probe_size(args.ffprobe, path)
             return manual_cam_rect(args.cam, width, height, zoom=args.cam_zoom)
-        if path in self.cam_cache:
-            return self.cam_cache[path]
+        cached = self.cam_cache.get(path)
+        now = time.monotonic()
+        if cached and (now - cached[1]) < 1800:
+            return cached[0]
         rect = detect_cam(args.ffmpeg, args.ffprobe, path, duration,
                           os.path.join(args.log_dir, "ffmpeg.log"),
                           face_scale=CAM_FACE_SCALE / args.cam_zoom)
         if rect:
-            self.cam_cache[path] = rect
+            self.cam_cache[path] = (rect, now)
         return rect
 
 
@@ -619,25 +628,6 @@ def streamlink_supports(streamlink, flag):
         return flag in out
     except Exception:
         return False
-
-
-def resolve_binary(explicit, name, siblings=()):
-    if explicit:
-        if not os.path.exists(explicit):
-            raise SystemExit(f"error: --{name} path not found: {explicit!r}")
-        return explicit
-    found = shutil.which(name)
-    if found:
-        return found
-    here = os.path.dirname(os.path.abspath(sys.executable))
-    for suffix in (".exe", ""):
-        candidate = os.path.join(here, name + suffix)
-        if os.path.exists(candidate):
-            return candidate
-    for candidate in siblings:
-        if os.path.exists(candidate):
-            return candidate
-    return None
 
 
 def make_chat(args, stop):
@@ -708,9 +698,12 @@ def prepare(args):
     args.whisper = None if args.no_whisper else resolve_binary(
         args.whisper_bin, "whisper")
     if not args.no_whisper and not args.whisper:
-        log("[watch] whisper not found -- clips will be made without subtitles "
-            "(pip install openai-whisper)")
-        args.no_whisper = True
+        if WhisperSession().available():
+            args.whisper = "inprocess"
+        else:
+            log("[watch] whisper not found -- clips will be made without subtitles "
+                "(pip install openai-whisper)")
+            args.no_whisper = True
     return args
 
 

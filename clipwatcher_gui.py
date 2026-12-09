@@ -17,6 +17,8 @@ the one inconsistency and resolved in favour of the token section).
 
 import hashlib
 import importlib.util
+import json
+import math
 import os
 import queue
 import re
@@ -31,6 +33,8 @@ import urllib.request
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
+
+from clip_engine import no_window, resolve_binary
 
 try:
     # First-run provisioning (frozen exe only auto-runs; on a dev
@@ -363,6 +367,7 @@ class App:
         self.layout_var  = tk.StringVar(value="Facecam + gameplay")
         self.cam_var     = tk.StringVar(value="auto")
         self.clips_var   = tk.StringVar(value=_default_clips_dir())
+        self._load_settings()
 
         self._build()
         self._refresh_clips()
@@ -709,7 +714,9 @@ class App:
             command=self._update_cam_zoom, width=160,
             fg_color=TRACK, progress_color=ACCENT, button_color=ACCENT,
             button_hover_color=ACCENT_HO)
-        self.cam_zoom_slider.set(CAM_ZOOM_DEFAULT)
+        saved_zoom = getattr(self, "_saved_cam_zoom", CAM_ZOOM_DEFAULT)
+        self.cam_zoom_slider.set(saved_zoom)
+        self._update_cam_zoom(saved_zoom)
         self.cam_zoom_slider.pack(anchor="w", pady=(4, 0))
 
         folder_f = ctk.CTkFrame(opt, fg_color="transparent")
@@ -1222,8 +1229,9 @@ class App:
                 cache_dir,
                 f"vod-{moment['rank']}-{hashlib.sha256(source.encode()).hexdigest()[:10]}.png")
             if not os.path.isfile(out):
+                ffmpeg_bin = resolve_binary(None, "ffmpeg") or "ffmpeg"
                 subprocess.run(
-                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                    [ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y",
                      "-ss", str(moment.get("seconds", 0)), "-i", source,
                      "-frames:v", "1",
                      "-vf", "scale=270:152:force_original_aspect_ratio=decrease,"
@@ -1231,7 +1239,7 @@ class App:
                      "-f", "image2", out],
                     check=True, stdout=subprocess.DEVNULL,
                     stderr=subprocess.PIPE, timeout=30,
-                    creationflags=CREATE_NO_WINDOW)
+                    **no_window())
             self.messages.put(("vod_thumb", (moment["rank"], out, None)))
         except (OSError, subprocess.SubprocessError) as exc:
             self.messages.put(("vod_thumb", (moment["rank"], None, str(exc))))
@@ -1482,18 +1490,19 @@ class App:
             preview_path = os.path.join(cache_dir, cache_name)
             if not os.path.isfile(preview_path):
                 last_error = None
+                ffmpeg_bin = resolve_binary(None, "ffmpeg") or "ffmpeg"
                 temp_preview = f"{preview_path}.{threading.get_ident()}.tmp.png"
                 for seek in ("1", "0"):
                     try:
                         subprocess.run(
-                            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                            [ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y",
                              "-ss", seek, "-i", path, "-frames:v", "1",
                              "-vf", "scale=270:480:force_original_aspect_ratio=decrease,"
                                     "pad=270:480:(ow-iw)/2:(oh-ih)/2",
                              "-f", "image2", temp_preview],
                             check=True, stdout=subprocess.DEVNULL,
                             stderr=subprocess.PIPE, timeout=30,
-                            creationflags=CREATE_NO_WINDOW,
+                            **no_window(),
                         )
                         if (not os.path.isfile(temp_preview) or
                                 os.path.getsize(temp_preview) == 0):
@@ -1558,7 +1567,7 @@ class App:
         folder = self._clips_dir()
         try:
             paths = [os.path.join(folder, n) for n in os.listdir(folder)
-                     if n.lower().endswith(".mp4")]
+                     if n.lower().endswith(".mp4") and not n.lower().endswith("-cap.mp4")]
         except OSError:
             paths = []
         paths.sort(key=lambda p: os.path.getmtime(p), reverse=True)
@@ -1648,6 +1657,14 @@ class App:
         except ValueError:
             messagebox.showwarning("Clip Watcher", "Min messages must be a number.")
             return
+        try:
+            mult_val = float(self.mult_var.get())
+            if not math.isfinite(mult_val) or mult_val <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showwarning("Clip Watcher", "Spike multiplier must be a positive number.")
+            return
+        self._save_settings()
         clips = self._clips_dir()
         try:
             os.makedirs(clips, exist_ok=True)
@@ -1866,6 +1883,7 @@ class App:
         self.vod_undo_btn.configure(state="disabled", text_color=TXT_MUTED)
         self._render_vod_moments()
         self._vod_set_running(True)
+        self._save_settings()
         self._set_status("Analysing video — this can take a few minutes "
                          "for long videos", active=True)
         self._log(f"[vod] analysing {source} ...")
@@ -1903,6 +1921,7 @@ class App:
                 "file first.")
             return
         self._vod_set_running(True)
+        self._save_settings()
         self._vod_cutting = True
         self.vod_stage_lbl.configure(
             text=f"Cutting #{moment['rank']} at {moment['time']}…")
@@ -2164,7 +2183,66 @@ class App:
         finally:
             self._checking_updates = False
 
+    def _settings_path(self):
+        return os.path.join(_runtime_dir(), "gui_settings.json")
+
+    def _load_settings(self):
+        try:
+            with open(self._settings_path(), encoding="utf-8") as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                return
+        except (OSError, ValueError):
+            return
+        str_map = {
+            "channel": self.channel_var,
+            "min": self.min_var,
+            "mult": self.mult_var,
+            "quality": self.quality_var,
+            "model": self.model_var,
+            "layout": self.layout_var,
+            "cam": self.cam_var,
+            "clips_dir": self.clips_var,
+            "vod_top": self.vod_top_var,
+            "vod_clip": self.vod_clip_var,
+        }
+        for key, var in str_map.items():
+            if isinstance(data.get(key), str) and data[key]:
+                var.set(data[key])
+        if isinstance(data.get("subs"), bool):
+            self.subs_var.set(data["subs"])
+        if isinstance(data.get("vod_transcribe"), bool):
+            self.vod_transcribe_var.set(data["vod_transcribe"])
+        if isinstance(data.get("cam_zoom"), (int, float)):
+            z = max(CAM_ZOOM_MIN, min(CAM_ZOOM_MAX, float(data["cam_zoom"])))
+            self._saved_cam_zoom = z
+
+    def _save_settings(self):
+        payload = {
+            "channel": self.channel_var.get(),
+            "min": self.min_var.get(),
+            "mult": self.mult_var.get(),
+            "quality": self.quality_var.get(),
+            "model": self.model_var.get(),
+            "subs": bool(self.subs_var.get()),
+            "layout": self.layout_var.get(),
+            "cam": self.cam_var.get(),
+            "cam_zoom": round(float(self.cam_zoom_slider.get()), 2)
+            if hasattr(self, "cam_zoom_slider") else CAM_ZOOM_DEFAULT,
+            "clips_dir": self.clips_var.get(),
+            "vod_top": self.vod_top_var.get(),
+            "vod_clip": self.vod_clip_var.get(),
+            "vod_transcribe": bool(self.vod_transcribe_var.get()),
+        }
+        try:
+            os.makedirs(_runtime_dir(), exist_ok=True)
+            with open(self._settings_path(), "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2)
+        except OSError:
+            pass
+
     def _on_close(self):
+        self._save_settings()
         if self.vod_proc and self.vod_proc.poll() is None:
             try:
                 self.vod_proc.kill()
